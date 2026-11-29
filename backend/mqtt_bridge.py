@@ -294,6 +294,10 @@ class MqttBridge:
         # borra el descubrimiento retenido del anterior para no dejar un Conga duplicado.
         if self._published_uid and self._published_uid != uid:
             self._clear_discovery(self._published_uid)
+            # el aspirador va en un topic fijo (por nodo, no por uid): con otro unique_id HA creaba
+            # una entidad nueva y dejaba la vieja huérfana (#30). Se retira antes de volver a anunciarlo.
+            # Solo aquí (cambio real de uid): hacerlo en cada arranque borraría la entidad actual.
+            self._pub(f"{self.disc}/vacuum/{node}/config", "")
         self.uid = uid
         self._published_uid = uid
         # elimina "Congas fantasma" de identidades antiguas: antes de la auto-provisión el DID

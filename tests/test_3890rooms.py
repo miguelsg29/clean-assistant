@@ -51,10 +51,18 @@ assert r._oneoff is None
 # no arranca: se retira a los 5 min
 r.command(cmd.clean_rooms([18])); r._oneoff["ts"] -= 301; r.state.state = "docked"; r.tick()
 assert sent[-1]["control"] == "deleteOrder6090"
-# 3890 Ultra (CECOTECCRL20S-2001, #30): igual que el 3890
+# 3890 Ultra (CECOTECCRL20S-2001, #30): sin mopa no ejecuta el horario inmediato; la orden directa
+# setRoomCleanPlan con la forma exacta de su app oficial (log Cloud+Local de @gmontojo) sí
 ru = mk("CECOTECCRL20S-2001"); ru.command(cmd.clean_rooms([18]))
-assert sent[-1]["control"] == "setOrder6090" and ru._oneoff, sent[-1]
-assert sent[-1]["order"]["roomPer"][0].get("cleanmode", 3) == 3, sent[-1]
+o = sent[-1]
+assert o["control"] == "setRoomCleanPlan" and ru._oneoff is None, o
+assert {k: o["order"][k] for k in ("orderid", "enable", "repeat", "weekday", "mapid", "day_time")} ==     {"orderid": 0, "enable": 0, "repeat": 0, "weekday": 0, "mapid": 0, "day_time": 0}, o
+rp = o["order"]["roomPer"][0]
+assert set(rp) == {"room_id", "windpower", "isDone", "room_material", "sweep_mode", "room_name",
+                   "waterlevel", "carpet", "isExpland", "twiceclean", "isExist", "cleanmode",
+                   "room_type"}, rp
+assert rp["room_id"] == 18 and rp["cleanmode"] == 3 and rp["sweep_mode"] == 0 and rp["waterlevel"] == 0, rp
+assert "order_name" not in o["order"], o
 # 8090: setRoomClean intacto
 r8 = mk("CECOTECCRL350-1001"); r8.command(cmd.clean_rooms([3]))
 assert sent[-1]["control"] == "setRoomClean" and r8._oneoff is None

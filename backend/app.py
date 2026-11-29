@@ -151,6 +151,7 @@ sensor_care = SensorCare(_data("sensor_care.json"))   # aviso de limpiar sensore
 # seguimiento de un mapeo nuevo en curso: al volver a la base tras mapear -> setSaveMap
 _new_map = {"pending": False, "moved": False}
 _last_active_id = [None]   # último mapa activo difundido (para no reenviar en cada frame)
+_last_disc_sig = [None]   # habitaciones del último descubrimiento MQTT publicado (ver on_map)
 _session = [None]          # sesión de limpieza en curso (para el historial)
 _clean_trigger = {"ts": 0.0, "rooms": []}   # última orden de limpieza lanzada desde CA
 # gen. legacy: horarios que lanza CA a su hora (id del plan -> minuto lanzado; último lanzado)
@@ -1071,7 +1072,13 @@ async def lifespan(app: FastAPI):
             # robot (si no, al crear/activar un mapa se seguían viendo las zonas del anterior).
             asyncio.run_coroutine_threadsafe(broadcast_zones(), loop)
             asyncio.run_coroutine_threadsafe(broadcast_orders(), loop)
-        mqtt.publish_discovery()   # el mapa trae las habitaciones -> refresca botones HA
+        # el mapa trae las habitaciones -> refresca botones HA, pero solo si cambian (el robot manda
+        # el mapa cada pocos segundos y se republicaba todo el descubrimiento cada 10 s, #30)
+        _sig = (_aid, tuple(sorted((str(r.get("id")), r.get("name") or "")
+                                   for r in (getattr(robot, "map", None) or {}).get("rooms") or [])))
+        if _sig != _last_disc_sig[0]:
+            _last_disc_sig[0] = _sig
+            mqtt.publish_discovery()
 
     # muestra el mapa guardado de la vez anterior aunque el robot aún no haya enviado uno
     if MODE == "real" and getattr(robot, "map", None) is None:
@@ -1167,7 +1174,7 @@ async def lifespan(app: FastAPI):
     mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.37.6", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.37.7", lifespan=lifespan)
 
 
 @app.get("/api/state")

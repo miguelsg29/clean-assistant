@@ -336,7 +336,7 @@ def delete_order(orderid): return {"control": "deleteOrder6090", "orderid": int(
 # modelos SIN orden directa de limpiar habitación: su app oficial lo hace con un horario que empieza
 # YA (setOrder6090 con la hora/día actuales y orderid = epoch). Informe de @mactron254 (#12) sobre la
 # app del 3890: setRoomClean/3047 existe pero es código muerto (#14).
-ROOMS_AS_ORDER = ("CECOTECCRL20S-1001", "CECOTECCRL20S-2001")
+ROOMS_AS_ORDER = ("CECOTECCRL20S-1001",)
 
 
 def immediate_order(room_ids, map_head_id, rooms_meta=None, project_type=None, now=None):
@@ -358,7 +358,8 @@ def immediate_order(room_ids, map_head_id, rooms_meta=None, project_type=None, n
 # (setRoomCleanPlan, CMD 224 «ejecutar plan de habitaciones»), que va fino. Captura de @zjuanma con
 # el 7090 (#15) + informe de @mactron254 (#12).
 ROOMS_AS_PLAN = ("CECOTECCRL30V-7003", "CECOTECCRL30V-7004",   # 7004: Conga 7090 IA (#28, @davidbagar)
-                 "CECOTECCRL30S-1001")   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
+                 "CECOTECCRL30S-1001",   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
+                 "CECOTECCRL20S-2001")   # 3890 Ultra: sin mopa no ejecuta el horario inmediato (#30)
 
 
 def run_plan(room_ids, map_head_id, rooms_meta=None, twice=False, fan=2, water=10, mop=0,
@@ -368,6 +369,18 @@ def run_plan(room_ids, map_head_id, rooms_meta=None, twice=False, fan=2, water=1
     plan = {"orderid": int(_time.time()), "name": "Clean Assistant",
             "rooms": [{"room": int(r), "fan": fan, "water": water, "mop": mop, "twice": twice}
                       for r in room_ids]}
+    if project_type in ORDER_APP_SHAPE:
+        # igual que el setRoomCleanPlan de la app del 3890 Ultra (log Cloud+Local de @gmontojo, #30):
+        # sin id, mapa, hora ni agua, y solo potencia, doble pasada y cleanmode por habitación
+        mode = ORDER_CLEANMODE.get(project_type, 0)
+        rooms_meta = rooms_meta or {}
+        return {"control": "setRoomCleanPlan", "order": {
+            "arealist": [], "orderid": 0, "enable": 0, "repeat": 0, "weekday": 0, "mapid": 0,
+            "virwallList": [], "day_time": 0, "roomPer": [
+                {"room_id": int(r), "windpower": _lvl(FAN, fan), "isDone": False, "room_material": 0,
+                 "sweep_mode": 0, "room_name": rooms_meta.get(int(r), {}).get("name", ""),
+                 "waterlevel": 0, "carpet": 0, "isExpland": False, "twiceclean": 1 if twice else 0,
+                 "isExist": False, "cleanmode": mode, "room_type": 0} for r in room_ids]}}
     order = build_order(plan, map_head_id, rooms_meta, False, project_type)["order"]
     return {"control": "setRoomCleanPlan", "order": order}
 

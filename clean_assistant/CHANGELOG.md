@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.7
+- **Conga 3890 Ultra (`CECOTECCRL20S-2001`): limpieza por habitación sin mopa.** Sin mopa, el robot no
+  ejecutaba el horario inmediato; ahora usa la orden directa `setRoomCleanPlan` con la misma forma que su
+  app oficial. Gracias a @gmontojo por el análisis con la app oficial (#30).
+- **Estado más estable:** los mensajes del robot que traen solo parte del estado (sin carga o sin modo)
+  ya no lo ponen en «inactivo»; se conserva el último valor. Arregla el parpadeo limpiando/inactivo y que
+  casi nunca saliera «en la base».
+- **Home Assistant:** al cambiar la identidad del robot ya no queda un aspirador duplicado huérfano, y el
+  autodiscovery solo se republica cuando cambian las habitaciones (antes, cada 10 s).
+
 ## 0.37.6
 - **Mapa en vivo de la web: el robot se desliza en vez de saltar.** El robot informa su posición cada
   10–20 s; antes el punto se quedaba quieto y saltaba, ahora recorre el camino durante ese mismo

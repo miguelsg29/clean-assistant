@@ -110,12 +110,19 @@ class RobotState:
     def update_from_report(self, data: dict[str, Any]) -> "RobotState":
         """Actualiza desde el `data` de un report_data."""
         self.online = True
-        mode = data.get("workMode")
-        charge = data.get("chargeStatus")
-        fault = data.get("faultCode")
-        self.charging = charge == 1
-        self.fault = fault
-        self.warning = _warn_message(fault)
+        # algunos mensajes traen solo parte del estado (p. ej. sin chargeStatus o sin workMode): lo
+        # que no viene se conserva. Si no, el estado saltaba de «limpiando»/«en la base» a
+        # «inactivo» cada pocos segundos (3890 Ultra en Cloud + Local, #30)
+        if "workMode" not in data and "chargeStatus" not in data:
+            return self._update_rest(data)
+        mode = data["workMode"] if "workMode" in data else self.work_mode
+        if "chargeStatus" in data:
+            self.charging = data["chargeStatus"] == 1
+        charge = 1 if self.charging else 0
+        if "faultCode" in data:
+            self.fault = data["faultCode"]
+            self.warning = _warn_message(self.fault)
+        fault = self.fault
         self.work_mode = mode
 
         if charge == 1:
@@ -135,7 +142,10 @@ class RobotState:
         if _is_error_fault(fault):
             st = "error"
         self.state = st
+        return self._update_rest(data)
 
+    def _update_rest(self, data: dict[str, Any]) -> "RobotState":
+        self.online = True
         bat = data.get("battary")
         if isinstance(bat, int):
             self.battery = int(bat / 2)           # escala 0-200 -> 0-100
