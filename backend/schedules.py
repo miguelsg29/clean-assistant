@@ -25,6 +25,10 @@ _MOP_REV = {v: k for k, v in cmd.MOP.items()}
 _WD_REV = [("dom", 1), ("lun", 2), ("mar", 4), ("mie", 8), ("jue", 16), ("vie", 32), ("sab", 64)]
 
 
+def app_order_name(mins: int) -> str:
+    return f"App · {(mins // 60) % 24:02d}:{mins % 60:02d}"
+
+
 def plan_from_order(order: dict, mapid) -> dict:
     """Convierte un horario del robot (getOrder6090) en un plan de Clean Assistant.
     El robot guarda la hora en UTC; se pasa a local para mostrarla/guardarla en CA."""
@@ -37,7 +41,9 @@ def plan_from_order(order: dict, mapid) -> dict:
                       "water": _WATER_REV.get(r.get("waterlevel"), "Medio"),
                       "mop": _MOP_REV.get(r.get("shake_shift"), "Estándar"),
                       "twice": bool(r.get("twiceclean"))})
-    return {"name": order.get("order_name") or f"Horario {order.get('orderid')}",
+    # los horarios de la app oficial pueden llegar sin nombre: «App · 13:17» se entiende mejor que el
+    # número interno («Horario 1795954623», #30)
+    return {"name": order.get("order_name") or app_order_name(mins),
             "time": f"{(mins // 60) % 24:02d}:{mins % 60:02d}",
             "days": [k for k, b in _WD_REV if wd & b], "rooms": rooms,
             "enable": bool(order.get("enable", 1)), "mapid": mapid,

@@ -15,6 +15,7 @@ order = {"orderid": 1795954623, "enable": 1, "repeat": 1, "weekday": 127, "day_t
 plan = plan_from_order(order, 1786438547)
 assert plan["rooms"][0]["water"] == "Off", plan                 # 0 = sin agua, no «Medio»
 assert plan["arealist"] == area and plan["orderid"] == 1795954623, plan
+assert plan["name"] == "App · " + plan["time"], plan          # sin order_name: «App · HH:MM» (#30)
 
 for pt in ("CECOTECCRL20S-1001", "CECOTECCRL20S-2001"):
     o = cmd.build_order(plan, 1786438547, {}, None, pt)["order"]

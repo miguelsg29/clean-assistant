@@ -1,21 +1,23 @@
 # Clean Assistant — Roadmap
 
 Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de referencia:
-**v0.36.0**. (¿Sugerencias? Abre un [issue](https://github.com/miguelsg29/clean-assistant/issues).)
+**v0.38.1**. (¿Sugerencias? Abre un [issue](https://github.com/miguelsg29/clean-assistant/issues).)
 
 ---
 
 ## ✅ Ya hecho (para no repetir)
 
 ### Robots compatibles (4 backends)
-- **Gen. nueva Cecotec** (`new`): 8090 / 4690 / 9090 Ultra / 6090 / 7090 / 3890, reconocidos por
-  su `project_type`.
+- **Gen. nueva Cecotec** (`new`): 8090 / 4690 / 9090 Ultra / 6090 / 7090 / 7090 IA / 3890 /
+  3890 Ultra, reconocidos por su `project_type`. Cada modelo limpia habitaciones como su app
+  oficial (orden directa, plan o horario inmediato). *(v0.37)*
 - **Conga antiguos 3090 / 3490 / 4090** (`legacy`, experimental): protocolo TCP portado de
   `@agnoc/core`; habitaciones, mapas, horarios, «Ir aquí», mapa nuevo pendiente. *(v0.25–v0.31)*
 - **Rowenta X-plorer Serie 80** (`robeye`, experimental): API local del robot; mapa, habitaciones,
   limpieza completa y por habitaciones, estado «Volviendo a la base». *(v0.32–v0.34)*
 - **Conga sobre Tuya — 8290** (`tuya`, experimental): protocolo Tuya 3.3/3.4 en local con la
-  local key; confirmado con un robot real. Sin mapa. *(v0.35)*
+  local key; confirmado con un robot real. Modos Bordes/Espiral con la trama de inicio de la
+  app; mando manual. Sin mapa. *(v0.35–v0.37)*
 
 ### Funciones
 - **Mapa real** en vivo con habitaciones, posición, **traza del recorrido**, zoom/pan, girar/espejo
@@ -46,6 +48,12 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   marcador del robot y botones de habitación, y «limpia la cocina» por voz con Assist.
 - **Pruebas automáticas en el repositorio** (`tests/`, robots simulados y datos inventados) que se
   ejecutan en la CI en cada push y PR.
+- **Reenviar zonas y ajustes antes de limpiar** (opcional) y **marcador del robot que se desliza**
+  en el mapa de la web (gracias a @m-l). *(v0.37)*
+- **Robustez con la comunidad** *(v0.37–v0.38)*: estado estable con mensajes parciales, nunca
+  responder al robot con una identidad de ejemplo, «sin agua» = 0 en el 3890, horarios de la app
+  oficial sin reescribir, autodiscovery solo si cambia, aviso de los ajustes que cambia el primer
+  arranque.
 
 ---
 
@@ -58,6 +66,10 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
 - **Más blueprints** según lo que pida la comunidad (p. ej. limpiar después de comer).
 
 ### Medianas
+- **3890: pausa desde el panel y «Crear mapa»** (no responden; falta capturar qué manda la app
+  oficial) y el **aviso 522 al terminar la limpieza completa sin mopa** en el 3890 Ultra.
+- **Historial de planos** (PR #33 de @D4n1984) y **confirmación de órdenes en `legacy`** (#35),
+  pendientes de cambios.
 - **Limpiar una zona dibujada a demanda** (`set_area`), no solo habitaciones.
 - **Ir a un punto en la gen. nueva** (hoy «Ir aquí» solo existe en `legacy`).
 - **Modos por habitación en la limpieza inmediata** (los botones sueltos usan el modo general).
@@ -77,7 +89,10 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   firmware aún sin exponer).
 - **Alta 100% local (SoftAP)**: dar de alta un robot reseteado sin la nube de Cecotec. Falta
   capturar el protocolo de emparejamiento de la app oficial.
-- **Más backends**: Ecovacs (#24), ROMY (API HTTP local); mapa en el backend `tuya`.
+- **Más backends**: Ecovacs (#24), ROMY (API HTTP local), línea Conga X-Treme (X100/Y100, plataforma
+  aún sin identificar, #29/#32); mapa en el backend `tuya`.
+- **Copia nativa de los mapas del 4090 por SSH** (PR #36, en borrador hasta probar la
+  restauración en un robot real).
 
 ### Robustez / adopción
 - **Página de diagnóstico**: log en vivo, últimas órdenes, estado de conexión, firmware.

@@ -348,8 +348,8 @@ work too**. Confirmed so far:
 - **Conga 4690 Ultra** — confirmed by a community user
 - **Conga 9090** — confirmed by a community user
 - **Conga 7090** — confirmed by community users (`CECOTECCRL30V-7003`; 7090 IA: `CECOTECCRL30V-7004`)
-- **Conga 6090** — confirmed by community users
-- **Conga 3890** — confirmed by a community user
+- **Conga 6090** — confirmed by community users (`CECOTECCRL30S-1001`)
+- **Conga 3890** — confirmed by community users (`CECOTECCRL20S-1001`; 3890 Ultra: `CECOTECCRL20S-2001`)
 
 Home Assistant shows the real model (from the robot's `project_type`). If you try another
 model, please [open an issue](https://github.com/miguelsg29/clean-assistant/issues) with your

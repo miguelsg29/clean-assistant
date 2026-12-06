@@ -25,7 +25,7 @@ from conga_core import map as cmap
 from conga_core.config import load_env, save_identity
 from backend.mock import MockRobot
 from backend.zones import ZoneStore
-from backend.schedules import ScheduleStore, suggested_plans, plan_from_order, run_controls
+from backend.schedules import ScheduleStore, suggested_plans, plan_from_order, run_controls, app_order_name
 from backend.maps import MapStore
 from backend.history import HistoryStore
 from backend.battery import BatteryHealth
@@ -173,15 +173,22 @@ def _is_fresh_install() -> bool:
 
 
 # [aplicado, hacer(=aplicar defaults al conectar)]: se resuelve en el arranque (lifespan)
-_first_run = {"done": os.path.exists(FIRSTRUN_PATH), "apply": False}
+_first_run = {"done": os.path.exists(FIRSTRUN_PATH), "apply": False, "notice": False}
+try:
+    with open(FIRSTRUN_PATH, encoding="utf-8") as _f:
+        _first_run["notice"] = bool(json.load(_f).get("notice"))
+except Exception:
+    pass
 
 
-def _mark_first_run_done():
+def _mark_first_run_done(notice: bool = False):
+    """notice=True: se cambiaron ajustes del robot y la interfaz debe avisar UNA vez (#14)."""
     _first_run["done"] = True
     _first_run["apply"] = False
+    _first_run["notice"] = notice
     try:
         with open(FIRSTRUN_PATH, "w", encoding="utf-8") as f:
-            json.dump({"done": True, "ts": time.time()}, f)
+            json.dump({"done": True, "ts": time.time(), "notice": notice}, f)
     except Exception:
         pass
 
@@ -205,8 +212,9 @@ def _apply_first_run_defaults():
         _save_prefs()
         print("[firstrun] defaults aplicados: OTA off + vaciado tras cada limpieza")
     except Exception:
-        pass
-    _mark_first_run_done()
+        _mark_first_run_done()
+        return
+    _mark_first_run_done(notice=True)         # la interfaz avisa de lo que se ha cambiado
 
 
 # resuelve el primer arranque al importar (antes de que el robot cree ficheros de estado):
@@ -490,7 +498,7 @@ def _match_schedule(ts):
         if not (owd & wd_bit):
             continue
         if abs(odt - mins) <= 20:
-            return o.get("order_name") or "Horario"
+            return o.get("order_name") or "App"
     return None
 
 
@@ -648,6 +656,7 @@ def _state_dict():
     pintar el Modo/Succión/Agua/Mopa realmente activos en vez de asumir los de fábrica."""
     d = robot.state.to_dict()
     d["prefs"] = {k: mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}
+    d["firstrun_notice"] = _first_run["notice"]
     return d
 # mqtt.ha_notify_provider se asigna más abajo, junto a _on_mqtt_connectivity_change (necesita
 # _supervisor_post, definida más adelante en este archivo).
@@ -1179,7 +1188,7 @@ async def lifespan(app: FastAPI):
     mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.38.0", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.38.1", lifespan=lifespan)
 
 
 @app.get("/api/state")
@@ -1451,6 +1460,13 @@ async def set_map_image_interval(payload: dict):
     return {"ok": True, "map_image_interval": mqtt.map_image_live_s}
 
 
+@app.post("/api/firstrun/ack")
+async def firstrun_ack():
+    """El usuario ya ha visto el aviso de los ajustes cambiados en el primer arranque."""
+    _mark_first_run_done(notice=False)
+    return {"ok": True}
+
+
 @app.post("/api/prefs/resend_before_clean")
 async def set_resend_before_clean(payload: dict):
     """Workaround opcional: reenvía las zonas y la potencia/agua/mopa/modo actuales al robot justo
@@ -1617,6 +1633,13 @@ def _reconcile_schedules() -> bool:
     orders = [o for o in (getattr(robot, "orders", []) or [])
               if int(o.get("mapid", 0) or 0) == mid]
     plans = schedules.for_map(mid)
+    changed = False
+    for p in plans:                    # antes se importaban como «Horario <orderid>» (#30)
+        if p.get("orderid") and p.get("name") == f"Horario {p['orderid']}":
+            hh, mm = (p.get("time") or "0:00").split(":")
+            p["name"] = app_order_name(int(hh) * 60 + int(mm))
+            schedules.upsert(p)
+            changed = True
     okeys = {_order_key(o) for o in orders}
     pkeys = {_plan_key(p) for p in plans}
     # además del nombre, se casa por número de horario: los de la app oficial pueden llegar SIN
@@ -1624,7 +1647,6 @@ def _reconcile_schedules() -> bool:
     # perdiendo su zona (#14, @erepiso)
     oids = {o.get("orderid") for o in orders if o.get("orderid")}
     pids = {cmd._order_id(p) for p in plans}
-    changed = False
     for o in orders:                                  # robot -> CA (importar los que falten)
         if _order_key(o) not in pkeys and o.get("orderid") not in pids:
             schedules.upsert(plan_from_order(o, mid))

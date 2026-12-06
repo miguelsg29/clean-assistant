@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.1
+- **Aviso en el primer arranque:** si Clean Assistant cambia ajustes del robot al configurarse
+  (actualizaciones automáticas desactivadas y vaciado de la base tras cada limpieza), la web lo avisa una
+  vez y explica dónde cambiarlos (#14).
+- **Horarios de la app oficial sin nombre:** se muestran como «App · 13:17» en vez del número interno
+  («Horario 1795954623»); los ya importados se renombran solos (#30).
+- README y ROADMAP al día: 3890 Ultra, 7090 IA y 6090 con su `project_type`.
+
 ## 0.38.0
 - **Importante: Clean Assistant ya no responde al robot con una identidad de ejemplo.** Si aún no
   conocía la identidad real del robot y la nube no respondía, contestaba al login con el DID de ejemplo, y

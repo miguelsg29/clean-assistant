@@ -352,8 +352,8 @@ de esa plataforma también funcionan**. Confirmados hasta ahora:
 - **Conga 4690 Ultra** — confirmado por un usuario de la comunidad
 - **Conga 9090** — confirmado por un usuario de la comunidad
 - **Conga 7090** — confirmado por usuarios de la comunidad (`CECOTECCRL30V-7003`; 7090 IA: `CECOTECCRL30V-7004`)
-- **Conga 6090** — confirmado por usuarios de la comunidad
-- **Conga 3890** — confirmado por un usuario de la comunidad
+- **Conga 6090** — confirmado por usuarios de la comunidad (`CECOTECCRL30S-1001`)
+- **Conga 3890** — confirmado por usuarios de la comunidad (`CECOTECCRL20S-1001`; 3890 Ultra: `CECOTECCRL20S-2001`)
 
 Home Assistant muestra el modelo real (según el `project_type` del robot). Si pruebas otro
 modelo, [abre un issue](https://github.com/miguelsg29/clean-assistant/issues) con tu
