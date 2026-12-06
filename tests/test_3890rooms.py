@@ -1,5 +1,6 @@
 import sys, json, time, datetime
-import os, sys
+import os, sys, tempfile
+os.environ["DATA_DIR"] = tempfile.mkdtemp()       # oneoff_orders.json (horarios inmediatos de CA)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from conga_core import commands as cmd
@@ -12,7 +13,7 @@ od = o["order"]
 assert o["control"] == "setOrder6090" and od["day_time"] == 21 * 60 + 6 and od["weekday"] == 4, od
 assert od["repeat"] == 0 and od["enable"] == 1 and od["mapid"] == 1793033544
 rp = od["roomPer"][0]
-assert rp["room_id"] == 18 and rp["room_name"] == "Salón" and rp["cleanmode"] == 3 and rp["waterlevel"] == 10, rp
+assert rp["room_id"] == 18 and rp["room_name"] == "Salón" and rp["cleanmode"] == 3 and rp["waterlevel"] == 0, rp   # «sin agua» = 0 en el 3890 (#14)
 # a medianoche pasa al día siguiente
 o2 = cmd.immediate_order([18], 1, {}, "CECOTECCRL20S-1001", now=datetime.datetime(2026, 10, 27, 23, 59, 30))
 assert o2["order"]["day_time"] == 0 and o2["order"]["weekday"] != od["weekday"], o2["order"]
@@ -51,6 +52,13 @@ assert r._oneoff is None
 # no arranca: se retira a los 5 min
 r.command(cmd.clean_rooms([18])); r._oneoff["ts"] -= 301; r.state.state = "docked"; r.tick()
 assert sent[-1]["control"] == "deleteOrder6090"
+# horario inmediato que quedó en el robot tras un reinicio de CA: se retira al ver la lista (#30);
+# los horarios del usuario (no apuntados, o que se repiten) no se tocan
+r.command(cmd.clean_rooms([18])); left = r._oneoff["orderid"]; r._oneoff = None   # «reinicio»
+r.orders = [{"orderid": left, "repeat": 0}, {"orderid": 111, "repeat": 0}, {"orderid": 222, "repeat": 1}]
+sent.clear(); r._purge_stale_oneoffs()
+assert sent == [{"control": "deleteOrder6090", "orderid": left}], sent
+sent.clear(); r._purge_stale_oneoffs(); assert sent == [], sent       # ya olvidado
 # 3890 Ultra (CECOTECCRL20S-2001, #30): sin mopa no ejecuta el horario inmediato; la orden directa
 # setRoomCleanPlan con la forma exacta de su app oficial (log Cloud+Local de @gmontojo) sí
 ru = mk("CECOTECCRL20S-2001"); ru.command(cmd.clean_rooms([18]))
@@ -63,6 +71,10 @@ assert set(rp) == {"room_id", "windpower", "isDone", "room_material", "sweep_mod
                    "room_type"}, rp
 assert rp["room_id"] == 18 and rp["cleanmode"] == 3 and rp["sweep_mode"] == 0 and rp["waterlevel"] == 0, rp
 assert "order_name" not in o["order"], o
+assert ru.planned_rooms[1] == [18], ru.planned_rooms      # para la actividad y «Habitación actual»
+ru._observe("nube->robot", json.dumps({"service": "x", "content": json.dumps(
+    {"control": "setRoomCleanPlan", "order": {"roomPer": [{"room_id": 19}, {"room_id": 10}]}})}).encode())
+assert ru.planned_rooms[1] == [19, 10], ru.planned_rooms  # también si la lanza la app oficial
 # 8090: setRoomClean intacto
 r8 = mk("CECOTECCRL350-1001"); r8.command(cmd.clean_rooms([3]))
 assert sent[-1]["control"] == "setRoomClean" and r8._oneoff is None

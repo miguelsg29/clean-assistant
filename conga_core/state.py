@@ -129,7 +129,7 @@ class RobotState:
             st = "docked"
         elif mode in (5, 47):   # 47: el 6090 vuelve a la base tras mapear (issue #10, @SitoSt)
             st = "returning"
-        elif mode == 37:
+        elif mode in (37, 4):   # 4: pausa con el botón físico en el 3890 (#14, @nmantonio)
             st = "paused"
         elif mode == 45:
             # modo automático de mapa nuevo: usa el MISMO workMode para mapear y para la

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.38.0
+- **Importante: Clean Assistant ya no responde al robot con una identidad de ejemplo.** Si aún no
+  conocía la identidad real del robot y la nube no respondía, contestaba al login con el DID de ejemplo, y
+  algún firmware (3890 S3.3.10) lo guardaba pisando el suyo. Ahora espera a aprenderla. Gracias a
+  @erepiso (#14).
+- **Conga 3890 y 3890 Ultra: «sin agua» ya no pide la mopa.** En estos modelos, «sin agua» dentro de un
+  horario o plan es `0` (no `10`); con 10 el robot daba el aviso 522. Gracias a @erepiso y @nmantonio (#14).
+- **Los horarios creados en la app oficial ya no se reescriben al conectar.** Llegan sin nombre y se
+  volvían a subir en cada conexión, cambiando el agua y perdiendo su zona. Ahora se reconocen también por
+  su número y se conserva su zona.
+- **Actividad y «Habitación actual»** con robots que no informan la habitación que limpian (3890 Ultra):
+  se usan las habitaciones pedidas, también si la limpieza se lanza desde la app oficial (#30).
+- **Los horarios temporales de limpieza por habitación** que quedaban en el robot tras un reinicio se
+  retiran solos (solo los creados por Clean Assistant) (#30).
+- **Home Assistant:** el autodiscovery solo publica las configuraciones que cambian, el estado ya no
+  alterna «en la base»/«inactivo» varias veces por segundo al terminar de cargar (el cambio entre esos dos
+  se publica si dura 60 s) y `workMode=4` se muestra como «en pausa» (3890).
+- El registro ya no repite el mapa cada 10 s mientras limpia: solo cuando cambia el mapa en sí.
+
 ## 0.37.7
 - **Conga 3890 Ultra (`CECOTECCRL20S-2001`): limpieza por habitación sin mopa.** Sin mopa, el robot no
   ejecutaba el horario inmediato; ahora usa la orden directa `setRoomCleanPlan` con la misma forma que su

@@ -42,6 +42,7 @@ class RealRobot:
         self._last_fault_log = 0        # último faultCode ya registrado en el log (para no repetir)
         self._save_notice_ts = 0.0     # último noticeSaveMap: el robot pide guardar un mapa nuevo (#17)
         self.orders = []               # horarios REALES guardados en el robot (getOrder6090)
+        self.planned_rooms = (0.0, [])   # (hora, ids) de la última limpieza por habitación pedida
         self.rooms_meta = lambda: {}   # {room_id: {name,type,material}} (app.py lo enlaza al mapa)
         self._oneoff = None            # horario inmediato pendiente de borrar {orderid, ts, started}
         self._prefs = {}               # últimos set_preference enviados {ctrltype: valor}
@@ -72,6 +73,7 @@ class RealRobot:
 
     def command(self, control: dict) -> dict:
         """Envía un objeto `control` al robot (envuelto en to_bind)."""
+        self._note_planned(control)
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_ORDER and self.state.map_head_id):
             # el horario inmediato va sin agua, pero el 3890 parece comprobar su nivel de agua
@@ -82,6 +84,7 @@ class RealRobot:
             control = cmd.immediate_order(control.get("roomsID") or [], self.state.map_head_id,
                                           self.rooms_meta(), self.cfg.project_type)
             self._oneoff = {"orderid": control["order"]["orderid"], "ts": time.time(), "started": False}
+            self._remember_oneoff(control["order"]["orderid"], True)
             self.log("  [robot] este modelo limpia habitaciones con un horario inmediato (como su app)")
         elif (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_PLAN and self.state.map_head_id):
@@ -119,6 +122,55 @@ class RealRobot:
 
     ONEOFF_START_TIMEOUT_S = 300
 
+    def _note_planned(self, control: dict):
+        """Apunta qué habitaciones se han pedido limpiar (desde CA, HA o la app oficial). Algunos
+        modelos (3890 Ultra, #30) no informan cleaning_roomId: sin esto la actividad guardaba la
+        limpieza como «toda la casa» y el sensor de habitación actual no cambiaba."""
+        c = control.get("control")
+        ids = []
+        if c == "setRoomClean" and control.get("ctrlValue") == 1:
+            ids = control.get("roomsID") or []
+        elif c == "setRoomCleanPlan":
+            ids = [r.get("room_id") for r in ((control.get("order") or {}).get("roomPer") or [])]
+        ids = [int(i) for i in ids if i is not None]
+        if ids:
+            self.planned_rooms = (time.time(), ids)
+
+    # horarios inmediatos que ha creado CA (ROOMS_AS_ORDER), apuntados en disco: si CA se reinicia
+    # antes de retirarlos, se quedaban en el robot y podían repetirse cada semana (#30). Solo se
+    # borran los apuntados aquí, nunca un horario del usuario.
+    ONEOFF_FILE = "oneoff_orders.json"
+
+    def _oneoff_path(self):
+        return os.path.join(os.environ.get("DATA_DIR", "."), self.ONEOFF_FILE)
+
+    def _remember_oneoff(self, orderid, add: bool):
+        try:
+            try:
+                with open(self._oneoff_path(), encoding="utf-8") as f:
+                    ids = set(json.load(f))
+            except (OSError, ValueError):
+                ids = set()
+            (ids.add if add else ids.discard)(int(orderid))
+            with open(self._oneoff_path(), "w", encoding="utf-8") as f:
+                json.dump(sorted(ids), f)
+        except Exception as e:
+            self.log(f"  [robot] no se pudo apuntar el horario inmediato: {e}")
+
+    def _purge_stale_oneoffs(self):
+        try:
+            with open(self._oneoff_path(), encoding="utf-8") as f:
+                ids = set(json.load(f))
+        except (OSError, ValueError):
+            return
+        current = (self._oneoff or {}).get("orderid")
+        for o in self.orders:
+            oid = o.get("orderid")
+            if oid in ids and oid != current and not o.get("repeat"):
+                self.log(f"  [robot] retiro un horario inmediato que quedó de antes ({oid})")
+                self.command(cmd.delete_order(oid))
+                self._remember_oneoff(oid, False)
+
     def _cleanup_oneoff(self):
         """Borra el horario inmediato cuando la limpieza termina (o si no arrancó en 5 min), para
         que no se quede en la lista ni se repita."""
@@ -134,6 +186,7 @@ class RealRobot:
                 self.log("  [robot] la limpieza por habitaciones no arrancó en 5 min; se retira el horario")
             self._oneoff = None
             self.command(cmd.delete_order(o["orderid"]))
+            self._remember_oneoff(o["orderid"], False)
 
     # ---------------- servidor ----------------
     def _ensure_certs(self):
@@ -207,6 +260,16 @@ class RealRobot:
                     self.log(f"  [cloud] nube no accesible ({e}); sigo en LOCAL esta sesión")
                 if cloud:
                     self._relay_cloud(tls, cloud)   # bloquea hasta cerrar; la app oficial funciona
+                    return
+                if not self.cfg.configured:
+                    # sin identidad real NO se puede hacer de nube: el login iría con el DID de
+                    # ejemplo y el robot lo guarda pisando el suyo (#14). Se corta y reintentará.
+                    self.log("  [cloud] sin nube y sin identidad del robot: corto la conexión "
+                             "(no se responde con una identidad de ejemplo)")
+                    try:
+                        tls.close()
+                    except Exception:
+                        pass
                     return
                 # si la nube falla, cae al impersonador local (abajo)
             with self._lock:
@@ -369,6 +432,8 @@ class RealRobot:
         # acuse del robot ({data:{control,...}}) o comando de la app ({control,...})
         d = parsed.get("data") if isinstance(parsed.get("data"), dict) else parsed
         ctrl = d.get("control") if isinstance(d, dict) else None
+        if direction == "nube->robot" and isinstance(d, dict):
+            self._note_planned(d)                     # limpieza por habitación lanzada desde la app
         if not self._provisioned and isinstance(d, dict):
             self._capture({"did": d.get("did"), "userid": d.get("userid")})
         # las consultas (get*) solo valen como RESPUESTA del robot: la petición de la nube (p. ej.
@@ -586,8 +651,15 @@ class RealRobot:
                     # cambió la rejilla o las zonas guardadas: mapa completo
                     self._last_cells = cells
                     self._last_zones = zsig
-                    self.log(f"  [robot] mapa: {m['name']} "
-                             f"{m['bbox'][2]}x{m['bbox'][3]} ({len(m['rooms'])} hab.)")
+                    # al limpiar, la rejilla cambia en cada mapa (celdas ya limpiadas) y el firmware
+                    # crea segmentos temporales sin nombre: solo se registra si cambia el mapa en sí
+                    # (nombre, tamaño o habitaciones con nombre). Antes llenaba el registro (#30)
+                    named = sum(1 for r in m["rooms"] if r.get("named", True))
+                    msig = (m["name"], m["bbox"][2], m["bbox"][3], named)
+                    if msig != getattr(self, "_last_map_log", None):
+                        self._last_map_log = msig
+                        self.log(f"  [robot] mapa: {m['name']} {m['bbox'][2]}x{m['bbox'][3]} "
+                                 f"({named} hab.)")
                     self._notify_map()
                 elif self.pose:
                     # misma rejilla y zonas, solo se movió el robot: push ligero de pose
@@ -609,6 +681,12 @@ class RealRobot:
         c = self.cfg
 
         if service.endswith("auth/login"):
+            if not c.configured:
+                # nunca responder con la identidad de ejemplo (DID 123456): el robot la guarda en su
+                # configuración y pierde la suya (#14, firmware S3.3.10 del 3890)
+                self.log("  [robot] LOGIN sin identidad real del robot: no se responde (se espera a "
+                         "aprenderla o a que la configures)")
+                return
             self.log("  [robot] LOGIN")
             resp = {"code": 0, "traceId": trace,
                     "service": "sweeper-robot-center/auth/login",
@@ -728,6 +806,7 @@ class RealRobot:
         elif ctrl == "getOrder6090":
             self.orders = data.get("orders", []) or []
             self.log(f"  [robot] horarios guardados en el robot: {len(self.orders)}")
+            self._purge_stale_oneoffs()
             self._notify_orders()
         elif ctrl == "get_voice":
             self.state.voice = {"voiceMode": data.get("voiceMode", 1),

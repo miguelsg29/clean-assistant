@@ -20,4 +20,6 @@ s.update_from_report({"workMode": 0, "chargeStatus": 0, "faultCode": 999})
 assert s.state == "error", s
 s.update_from_report({"workMode": 1})                                # sin faultCode: el fallo sigue
 assert s.state == "error" and s.fault == 999, s
+s.update_from_report({"workMode": 4, "chargeStatus": 0, "faultCode": 0})   # pausa del 3890
+assert s.state == "paused", s
 print("OK estado parcial")

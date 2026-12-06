@@ -313,12 +313,15 @@ def build_order(plan, map_head_id, rooms_meta=None, enable=None, project_type=No
         # igual que el setOrder6090 de la app del 3890 (log Cloud+Local de @Here87, 26-oct)
         room_per = [{"room_id": rp["room_id"], "windpower": rp["windpower"], "isDone": False,
                      "room_material": 0, "sweep_mode": mode, "room_name": rp["room_name"],
-                     "waterlevel": rp["waterlevel"], "carpet": 0, "isExpland": False,
+                     # «sin agua» es 0 en estos modelos: con 10 el robot pide la mopa (522, #14)
+                     "waterlevel": 0 if rp["waterlevel"] == WATER["Off"] else rp["waterlevel"],
+                     "carpet": 0, "isExpland": False,
                      "twiceclean": rp["twiceclean"], "isExist": False, "cleanmode": mode,
                      "room_type": rp["room_type"]} for rp in room_per]
         return {"control": "setOrder6090", "order": {
-            "arealist": [], "orderid": _order_id(plan), "enable": 1 if en else 0, "repeat": 1,
-            "weekday": weekday, "mapid": int(map_head_id), "virwallList": [],
+            "arealist": plan.get("arealist") or [], "orderid": _order_id(plan),
+            "enable": 1 if en else 0, "repeat": 1,
+            "weekday": weekday, "mapid": int(map_head_id), "virwallList": plan.get("virwallList") or [],
             "day_time": day_time, "roomPer": room_per, "order_name": plan.get("name", "Plan")}}
     return {"control": "setOrder6090", "order": {
         "orderid": _order_id(plan), "order_name": plan.get("name", "Plan"),
@@ -326,7 +329,8 @@ def build_order(plan, map_head_id, rooms_meta=None, enable=None, project_type=No
         "weekday": weekday,
         "day_time": day_time,
         "mapid": int(map_head_id), "mapName": "Interior",
-        "is_global": 0, "clean_type": 0, "arealist": [], "virwallList": [],
+        "is_global": 0, "clean_type": 0, "arealist": plan.get("arealist") or [],
+        "virwallList": plan.get("virwallList") or [],
         "roomPer": room_per}}
 
 

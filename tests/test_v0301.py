@@ -8,7 +8,7 @@ plan = {"id": "x", "name": "P", "time": "21:00", "days": ["lun"], "rooms": [{"ro
 o8 = cmd.build_order(plan, 1, {18: {"name": "Salón", "type": 2006}})["order"]["roomPer"][0]
 o3 = cmd.build_order(plan, 1, {18: {"name": "Salón", "type": 2006}}, project_type="CECOTECCRL20S-1001")["order"]["roomPer"][0]
 assert o8["cleanmode"] == 0 and o8["sweep_mode"] == 0, o8
-assert o3["cleanmode"] == 3 and o3["sweep_mode"] == 3 and o3["waterlevel"] == 10, o3
+assert o3["cleanmode"] == 3 and o3["sweep_mode"] == 3 and o3["waterlevel"] == 0, o3   # «sin agua» = 0 en el 3890 (#14)
 from schedules import ScheduleStore
 import tempfile, os
 st = ScheduleStore(os.path.join(tempfile.mkdtemp(), "s.json"))

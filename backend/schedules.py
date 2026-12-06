@@ -20,6 +20,7 @@ def _slug(name: str) -> str:
 # escalas inversas (valor del robot -> nombre) para reconstruir un plan desde getOrder6090
 _FAN_REV = {v: k for k, v in cmd.FAN.items()}
 _WATER_REV = {v: k for k, v in cmd.WATER.items()}
+_WATER_REV[0] = "Off"   # 3890: en sus horarios «sin agua» es 0 (#14, @erepiso y @nmantonio)
 _MOP_REV = {v: k for k, v in cmd.MOP.items()}
 _WD_REV = [("dom", 1), ("lun", 2), ("mar", 4), ("mie", 8), ("jue", 16), ("vie", 32), ("sab", 64)]
 
@@ -40,7 +41,10 @@ def plan_from_order(order: dict, mapid) -> dict:
             "time": f"{(mins // 60) % 24:02d}:{mins % 60:02d}",
             "days": [k for k, b in _WD_REV if wd & b], "rooms": rooms,
             "enable": bool(order.get("enable", 1)), "mapid": mapid,
-            "orderid": order.get("orderid")}
+            "orderid": order.get("orderid"),
+            # zonas propias del horario (p. ej. una zona prohibida creada en la app oficial): se
+            # conservan tal cual para no perderlas si el horario se vuelve a subir (#14)
+            "arealist": order.get("arealist") or [], "virwallList": order.get("virwallList") or []}
 
 
 # Categoría de habitación = dos últimos dígitos del roomTypeId. El robot usa varias

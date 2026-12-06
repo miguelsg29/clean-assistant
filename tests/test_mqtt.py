@@ -71,6 +71,11 @@ print("cobertura de suscripciones OK:", len(cmd_topics), "command_topics, todas 
 fake.pubs.clear(); fake.subs.clear()
 
 # --- 1. discovery ---
+# sin cambios no se republica ninguna config (antes, las ~46 en cada mapa, #14)
+br.publish_discovery()
+assert not [p for p in fake.pubs if p[0].endswith("/config")], "republica configs sin cambios"
+br._disc_cache.clear()                     # como tras reconectar al broker o reiniciar HA
+fake.pubs.clear()
 br.publish_discovery()
 topics = [p[0] for p in fake.pubs]
 def has(t): return any(x == t for x in topics)

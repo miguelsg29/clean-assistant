@@ -126,6 +126,7 @@ class MqttBridge:
         self.node = "conga8090"
         self.uid = self._current_uid()
         self._published_uid = None
+        self._disc_cache = {}            # topic de config -> último payload publicado (ver _pub)
         self._legacy_cleaned = False   # limpieza única de "Congas fantasma" de identidades antiguas
         self._avail_state = None        # disponibilidad publicada ("online"/"offline")
         self._avail_timer = None        # temporizador de gracia antes de anunciar offline
@@ -263,6 +264,12 @@ class MqttBridge:
     # ---------------- helpers de publicación ----------------
     def _pub(self, topic, payload, retain=True):
         if self.client:
+            # configs de autodiscovery: solo si cambian. publish_discovery() se llama a menudo (cada
+            # mapa nuevo, horarios…) y republicaba las ~46 retenidas cada vez (#14, @erepiso)
+            if topic.startswith(f"{self.disc}/") and topic.endswith("/config"):
+                if self._disc_cache.get(topic) == payload:
+                    return
+                self._disc_cache[topic] = payload
             self.client.publish(topic, payload, retain=retain)
 
     # entidades del Conga que no existen en un RobEye (Rowenta…): no se publican (y se retiran)
@@ -634,8 +641,16 @@ class MqttBridge:
         'Habitación N'."""
         s = self.robot.state
         rid = getattr(s, "cleaning_room", None)
-        if not rid or s.state not in ("cleaning", "mapping", "paused"):
+        if s.state not in ("cleaning", "mapping", "paused"):
             return "—"
+        if not rid:
+            # el robot no informa la habitación (3890 Ultra, #30): si se pidió limpiar UNA sola
+            # habitación hace poco, es esa
+            pts, pids = getattr(self.robot, "planned_rooms", (0.0, [])) or (0.0, [])
+            if len(pids) == 1 and time.time() - pts < 4 * 3600:
+                rid = pids[0]
+            else:
+                return "—"
         meta = self._rooms() or {}
         info = meta.get(rid) or meta.get(str(rid))
         return (info or {}).get("name") or f"{t(self._lang(), 'Habitación')} {rid}"
@@ -824,6 +839,25 @@ class MqttBridge:
         self._pub(f"{self.disc}/button/{self.uid}_planrun_{_safe_id(pid)}/config", "")
 
     # ---------------- reflejo de estado ----------------
+    DOCK_DEBOUNCE_S = 60
+
+    def _debounce_dock(self, state: str) -> str:
+        """Al terminar de cargar, algunos robots alternan «en la base»/«inactivo» varias veces por
+        segundo (298 cambios en 7 min en HA con un 3890, #14). Ese cambio concreto solo se publica si
+        dura DOCK_DEBOUNCE_S; los demás (limpiando, volviendo, error…) pasan al momento."""
+        last = getattr(self, "_dock_last", None)
+        now = time.time()
+        if last in ("docked", "idle") and state in ("docked", "idle") and state != last:
+            pend = getattr(self, "_dock_pending", None)
+            if not pend or pend[0] != state:
+                self._dock_pending = (state, now)
+                return last
+            if now - pend[1] < self.DOCK_DEBOUNCE_S:
+                return last
+        self._dock_pending = None
+        self._dock_last = state
+        return state
+
     def publish_state(self):
         if not self.client:
             return
@@ -832,7 +866,7 @@ class MqttBridge:
         # 'mapping' (workMode 45 construyendo mapa) no es un estado válido de la entidad vacuum de HA:
         # se presenta como 'cleaning' (el robot se mueve y limpia mientras mapea).
         st = "cleaning" if s.state == "mapping" else s.state
-        state = st if st in _VACUUM_STATES else "idle"
+        state = self._debounce_dock(st if st in _VACUUM_STATES else "idle")
         payload = {"state": state}
         if s.battery is not None:
             payload["battery_level"] = s.battery
@@ -887,6 +921,7 @@ class MqttBridge:
                 self.log(f"  [MQTT] error avisando a HA de la reconexión: {e}")
         self._mqtt_was_up = True
         self._mqtt_ever_connected = True
+        self._disc_cache.clear()          # broker nuevo o reconexión: se vuelve a anunciar todo
         node = self.node
         client.publish(self.t_cmd, "", retain=True)      # limpia comandos retained viejos
         for sub in (self.t_cmd, "homeassistant/status",
@@ -969,6 +1004,7 @@ class MqttBridge:
             if topic == "homeassistant/status":
                 if payload == "online":
                     time.sleep(1)
+                    self._disc_cache.clear()     # HA reiniciado: hay que volver a anunciarlo todo
                     self.publish_discovery()
                 return
 

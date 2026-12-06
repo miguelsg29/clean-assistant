@@ -506,9 +506,13 @@ def _track_session():
                 return None
             ts = time.time()
             sched = None if (ts - _clean_trigger["ts"] < 90) else _match_schedule(ts)
+            pts, pids = getattr(robot, "planned_rooms", (0.0, [])) or (0.0, [])
             _session[0] = {"start": ts, "rooms": [], "area": 0.0, "time": 0,
                            "type": "programada" if sched else "manual", "sched": sched,
-                           "map_id": s.map_head_id, "last_active": ts}
+                           "map_id": s.map_head_id, "last_active": ts,
+                           # habitaciones pedidas justo antes (por si el robot no informa cuál
+                           # limpia: 3890 Ultra, #30)
+                           "planned": list(pids) if ts - pts < 120 else []}
         ss = _session[0]
         ss["last_active"] = time.time()
         if s.cleaning_room and int(s.cleaning_room) not in ss["rooms"]:
@@ -534,7 +538,7 @@ def _finish_session(ss):
     dt = datetime.datetime.fromtimestamp(ss["start"])
     days = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
     _remember_rooms()                             # refresca la caché con el mapa cargado ahora
-    rooms = list(ss["rooms"])
+    rooms = list(ss["rooms"]) or list(ss.get("planned") or [])
     mid = ss.get("map_id")
     # resuelve los nombres contra el mapa de ESTA limpieza (no el activo); los IDs se repiten entre
     # mapas, así que usar el mapa activo daría nombres erróneos o "Hab N" si se cambió de mapa/reconectó.
@@ -1075,7 +1079,8 @@ async def lifespan(app: FastAPI):
         # el mapa trae las habitaciones -> refresca botones HA, pero solo si cambian (el robot manda
         # el mapa cada pocos segundos y se republicaba todo el descubrimiento cada 10 s, #30)
         _sig = (_aid, tuple(sorted((str(r.get("id")), r.get("name") or "")
-                                   for r in (getattr(robot, "map", None) or {}).get("rooms") or [])))
+                                   for r in (getattr(robot, "map", None) or {}).get("rooms") or []
+                                   if r.get("named", True))))   # sin los segmentos temporales (#30)
         if _sig != _last_disc_sig[0]:
             _last_disc_sig[0] = _sig
             mqtt.publish_discovery()
@@ -1174,7 +1179,7 @@ async def lifespan(app: FastAPI):
     mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.37.7", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.38.0", lifespan=lifespan)
 
 
 @app.get("/api/state")
@@ -1614,13 +1619,18 @@ def _reconcile_schedules() -> bool:
     plans = schedules.for_map(mid)
     okeys = {_order_key(o) for o in orders}
     pkeys = {_plan_key(p) for p in plans}
+    # además del nombre, se casa por número de horario: los de la app oficial pueden llegar SIN
+    # order_name y, si no, se importaban y volvían a subir en cada conexión, cambiando el agua y
+    # perdiendo su zona (#14, @erepiso)
+    oids = {o.get("orderid") for o in orders if o.get("orderid")}
+    pids = {cmd._order_id(p) for p in plans}
     changed = False
     for o in orders:                                  # robot -> CA (importar los que falten)
-        if _order_key(o) not in pkeys:
+        if _order_key(o) not in pkeys and o.get("orderid") not in pids:
             schedules.upsert(plan_from_order(o, mid))
             changed = True
     for p in plans:                                   # CA -> robot (subir los que falten)
-        if _plan_key(p) not in okeys:
+        if _plan_key(p) not in okeys and cmd._order_id(p) not in oids:
             robot.command(schedules.order_command(p, mid, _rooms_meta()))
     return changed
 
