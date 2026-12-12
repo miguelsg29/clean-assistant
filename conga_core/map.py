@@ -12,7 +12,8 @@ decodificador probado del repo de documentación (decodificar_mapa.py).
 from __future__ import annotations
 import base64
 import struct
-import zlib
+
+from .safezlib import inflate
 
 GRID_W = 800
 GRID_H = 800
@@ -34,7 +35,7 @@ def _extract_zlib(frame: bytes) -> bytes:
     pos = frame.find(b"\x78\x9c")
     if pos < 0:
         raise ValueError("frame de mapa sin firma zlib (78 9c)")
-    return zlib.decompress(frame[pos:])
+    return inflate(frame[pos:])      # con tope (ver safezlib.py)
 
 
 def _f32(chunk, p):

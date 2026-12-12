@@ -10,7 +10,8 @@ La posición del robot (0x1166) y de la base (0x1168) llegan también sueltas.
 """
 from __future__ import annotations
 import struct
-import zlib
+
+from ..safezlib import inflate
 
 MASK_STATUS, MASK_MAP, MASK_HISTORY, MASK_CHARGER = 0x1, 0x2, 0x4, 0x8
 MASK_WALLS, MASK_AREAS, MASK_SPOT, MASK_ROBOT = 0x10, 0x20, 0x40, 0x80
@@ -141,7 +142,7 @@ def _read(r: _R, mask: int) -> dict:
 def decode_map(payload: bytes) -> dict:
     """Infla y decodifica un mapa legacy. Prueba el formato 3490 (mask u32) y si falla el
     del 3090 (mask u16), igual que @agnoc."""
-    buf = zlib.decompress(payload)
+    buf = inflate(payload)   # con tope: una trama legal de 1 MiB puede inflarse a ~1 GiB
     try:
         r = _R(buf)
         return _read(r, r.u32())
