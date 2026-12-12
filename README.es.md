@@ -373,6 +373,14 @@ desde `@agnoc/core` y validado contra una **captura de tráfico real de un Conga
 mapa en vivo y la orden de limpiar habitaciones coinciden byte a byte con las reales. Aún no se
 ha probado en vivo con un robot, por eso es **experimental** — se agradece mucho el feedback.
 
+**¿Robot sin Wi-Fi?** (batería nueva, reseteo de fábrica, o la app de Cecotec ya no te deja
+entrar): no necesitas la app. [`tools/conga_wifi.py`](tools/conga_wifi.py) le da la Wi-Fi como
+lo hace la app, por la red de emparejamiento del propio robot y sin nube ni cuenta:
+`python tools/conga_wifi.py` (Linux con NetworkManager; `--manual` en cualquier sistema si te
+unes tú a la red `CongaLaser_*`). Hace falta una red de **2,4 GHz**, y el nombre y la contraseña
+viajan sin cifrar por la red abierta del robot: hazlo sin nadie cerca. Los detalles están al
+principio del script.
+
 1. En la **Configuración** de la app, pon **`BACKEND`** en **`legacy`** y reinicia la app.
 2. Apunta **`cecotec.das.3irobotix.net`** a la **IP de Home Assistant**, con tu servidor DNS
    (AdGuard Home, Pi-hole, router) o, si tienes root en el robot, en su `/etc/hosts` (el mismo
