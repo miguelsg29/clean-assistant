@@ -161,6 +161,7 @@ class MqttBridge:
         self._mqtt_ever_connected = False  # distingue "primer arranque" de "reconexión tras caída"
         self._stopping = False          # True durante stop(): no avisar de una desconexión buscada
         self.disc = "homeassistant"
+        self._device = None             # bloque `device` de HA, completo (lo fija publish_discovery)
         self.client = None
         # preferencias "para la próxima limpieza" (sombra local: el robot no las reporta)
         self.prefs = {
@@ -288,7 +289,11 @@ class MqttBridge:
         cfg.setdefault("availability_topic", self.t_avail)
         cfg.setdefault("payload_available", "online")
         cfg.setdefault("payload_not_available", "offline")
-        cfg.setdefault("device", {"identifiers": [self.uid]})
+        # El bloque completo del dispositivo (nombre, fabricante, modelo) va en TODOS los mensajes de
+        # descubrimiento, no solo en el del aspirador: HA procesa los configs retenidos a la vez y, si
+        # un sensor llega antes que el aspirador con solo `identifiers`, crea el dispositivo sin nombre
+        # y el entity_id sale con un prefijo equivocado (p. ej. `sensor.localhost_bateria`).
+        cfg.setdefault("device", self._device or {"identifiers": [self.uid]})
         self._pub(f"{self.disc}/{comp}/{obj}/config", json.dumps(cfg))
 
     # ---------------- autodiscovery ----------------
@@ -320,6 +325,7 @@ class MqttBridge:
                   "manufacturer": getattr(self.robot, "manufacturer", None) or
                                   ("Rowenta" if getattr(self.robot, "robeye", False) else "Cecotec"),
                   "model": dev_model, "sw_version": "clean-assistant"}
+        self._device = device
         self._disc("vacuum", node, {
             "name": None, "unique_id": uid, "schema": "state",   # None = el nombre del dispositivo
             "supported_features": ["start", "pause", "stop", "return_home", "status"] +
