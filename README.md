@@ -286,6 +286,14 @@ and `:8001/:8002/:8006` (OTA/history). The certificates, maps, zones, schedules,
 history, identity and view are stored in `./data` (persistent). For an older Conga
 (3090 / 3490 / 4090) set `CONGA_BACKEND=legacy` in `.env`; it uses ports `4010/4030/4050`.
 
+**Security:** the web interface and the API have **no authentication by default**. In the Home
+Assistant app that's fine (they are only reachable through ingress, with your HA session); with
+Docker, port 8000 is published, so anyone who can reach it can drive the robot. Don't expose it to
+the internet, and set **`UI_PASSWORD`** in `.env`: the browser then asks for it (any user name) for
+the interface, the API and the WebSocket, and state-changing requests are only accepted from the
+page itself. It's off unless you set it. Behind a reverse proxy that rewrites `Host`, keep
+`X-Forwarded-Host`.
+
 ## Home Assistant app (ingress)
 
 This repository **is also a Home Assistant Apps repository** (add-ons; see "Home

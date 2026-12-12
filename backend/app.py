@@ -1190,6 +1190,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Clean Assistant", version="0.38.1", lifespan=lifespan)
 
+# Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
+_ui_password = env("UI_PASSWORD")
+if _ui_password:
+    from backend.auth import PasswordGate
+    app.add_middleware(PasswordGate, password=_ui_password)
+    print("[auth] interfaz y API protegidas con UI_PASSWORD")
+
 
 @app.get("/api/state")
 def get_state():
