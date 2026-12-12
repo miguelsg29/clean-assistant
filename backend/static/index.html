@@ -1089,6 +1089,10 @@
     return interp(o,p);
   }
   window.t=t;
+  // Texto de origen externo (nombres de habitación, de horarios o de mapas que vienen del robot o de la API)
+  // antes de meterlo en un innerHTML: sin esto un nombre con marcado se ejecutaría en el navegador.
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';';}); }
+  window.esc=esc;   // como window.t: el script principal es otro ámbito
   function trAttr(el,attr){ var v=el.getAttribute(attr); if(!v)return; var e=STR[norm(v)]; if(e&&e[L]!=null)el.setAttribute(attr,e[L]); }
   function trHtml(el){ var e=STR[el.getAttribute('data-i18n-html')]; if(e&&e[L]!=null)el.innerHTML=e[L]; }
   function i18nStatic(root){
@@ -1239,7 +1243,7 @@
       if(r.named===false)return;                       // no listar segmentos temporales
       var b=document.createElement('button');
       b.className='rchip';b.dataset.id=r.id;
-      b.innerHTML='<span class="sw" style="background:var('+roomToken(r,(IDX[r.id]!=null?IDX[r.id]:0))+')"></span>'+r.name+
+      b.innerHTML='<span class="sw" style="background:var('+roomToken(r,(IDX[r.id]!=null?IDX[r.id]:0))+')"></span>'+esc(r.name)+
         '<span class="rm2">'+fmtM2(AREAS.byRoom[r.id])+'</span><span class="ord"></span>';
       b.addEventListener('click',function(){toggleRoom(r.id);});
       wrap.appendChild(b);
@@ -2252,9 +2256,9 @@
     if(!SCHEDULES.length){ el.innerHTML='<p class="hint" style="opacity:.65">'+t('Aún no hay horarios.')+'</p>'; return; }
     SCHEDULES.forEach(function(p){
       var days=DAY_KEYS.map(function(d,i){return '<span class="day'+((p.days||[]).indexOf(d[0])>=0?' on':'')+'">'+(CA_DAYLET[CA_LANG][i]||d[1])+'</span>';}).join('');
-      var rooms=(p.rooms||[]).map(function(r,i){return '<span class="pr"><b>'+(i+1)+'. '+roomName(r.room)+'</b> · '+fanLabel(r.fan||'')+(r.twice?' · x2':'')+'</span>';}).join('');
+      var rooms=(p.rooms||[]).map(function(r,i){return '<span class="pr"><b>'+(i+1)+'. '+esc(roomName(r.room))+'</b> · '+esc(fanLabel(r.fan||''))+(r.twice?' · x2':'')+'</span>';}).join('');
       var card=document.createElement('div'); card.className='sched';
-      card.innerHTML='<div class="top"><span class="nm"></span><span class="tm">'+(p.time||'')+'</span><button class="toggle sEn" style="margin-left:auto" aria-pressed="'+(p.enable?'true':'false')+'"></button></div>'+
+      card.innerHTML='<div class="top"><span class="nm"></span><span class="tm">'+esc(p.time||'')+'</span><button class="toggle sEn" style="margin-left:auto" aria-pressed="'+(p.enable?'true':'false')+'"></button></div>'+
         '<div class="days">'+days+'</div><div class="perroom">'+rooms+'</div>'+
         '<div class="actions"><button class="btn ghost sEd">'+t('Editar')+'</button><button class="btn ghost sDel">'+t('Borrar')+'</button></div>';
       card.querySelector('.nm').textContent=p.name||p.id;
@@ -2273,9 +2277,9 @@
     if(wrap)wrap.style.display='';
     SUGGESTED.forEach(function(p){
       var days=DAY_KEYS.map(function(d,i){return '<span class="day'+((p.days||[]).indexOf(d[0])>=0?' on':'')+'">'+(CA_DAYLET[CA_LANG][i]||d[1])+'</span>';}).join('');
-      var names=(p.rooms||[]).map(function(r){return roomName(r.room);}).join(', ');
+      var names=(p.rooms||[]).map(function(r){return esc(roomName(r.room));}).join(', ');
       var card=document.createElement('div'); card.className='sched';
-      card.innerHTML='<div class="top"><span class="nm"></span><span class="tm">'+(p.time||'')+'</span>'+
+      card.innerHTML='<div class="top"><span class="nm"></span><span class="tm">'+esc(p.time||'')+'</span>'+
         '<button class="btn sAdd" style="margin-left:auto;padding:6px 14px;font-size:12px">'+t('+ Añadir')+'</button></div>'+
         '<div class="days">'+days+'</div><div class="perroom"><span class="pr">'+names+'</span></div>';
       card.querySelector('.nm').textContent=t(p.name);   // nombre generado (no del usuario): se traduce
@@ -2306,7 +2310,7 @@
       if(r.named===false)return;                       // no ofrecer segmentos temporales
       var on=editorSel.indexOf(r.id)>=0;
       var b=document.createElement('button'); b.className='rchip'+(on?' sel':''); b.dataset.id=r.id;
-      b.innerHTML='<span class="sw" style="background:var('+roomToken(r,(IDX[r.id]!=null?IDX[r.id]:0))+')"></span>'+r.name+'<span class="ord"></span>';
+      b.innerHTML='<span class="sw" style="background:var('+roomToken(r,(IDX[r.id]!=null?IDX[r.id]:0))+')"></span>'+esc(r.name)+'<span class="ord"></span>';
       b.addEventListener('click',function(){
         var i=editorSel.indexOf(r.id);
         if(i>=0){ editorSel.splice(i,1); }
@@ -2405,11 +2409,11 @@
       card.innerHTML='<div class="top"><span class="nm"></span><span class="tm">'+hhmm(o.day_time||0)+'</span>'+
         '<span class="chiplbl" style="margin-left:auto">'+(o.enable?'ON':'OFF')+'</span></div>'+
         '<div class="days">'+days+'</div>'+
-        '<div class="perroom"><span class="pr">'+t('Habitaciones: {list}',{list:(rooms.join(', ')||t('todas'))})+'</span></div>'+
+        '<div class="perroom"><span class="pr">'+t('Habitaciones: {list}',{list:(esc(rooms.join(', '))||t('todas'))})+'</span></div>'+
         // gen. legacy: solo lectura (borrar en el robot aún no está soportado)
         (document.body.classList.contains('robeye')?'<div class="actions"><button class="btn ghost oen">'+t(o.enable?'Desactivar':'Activar')+'</button><button class="btn ghost odel">'+t('Borrar del robot')+'</button><button class="btn ghost oimp">'+t('Importar a Clean Assistant')+'</button></div>':
          document.body.classList.contains('legacy')?'':'<div class="actions"><button class="btn ghost odel">'+t('Borrar del robot')+'</button></div>');
-      card.querySelector('.nm').innerHTML=(o.order_name||('#'+o.orderid))+(sat?' <b style="color:var(--critical)">'+t('⚠ sábado')+'</b>':'');
+      card.querySelector('.nm').innerHTML=esc(o.order_name||('#'+o.orderid))+(sat?' <b style="color:var(--critical)">'+t('⚠ sábado')+'</b>':'');
       var oen=card.querySelector('.oen');
       if(oen) oen.addEventListener('click',function(){
         oen.disabled=true;
@@ -2498,16 +2502,17 @@
       if(h.kind==='fault'){                           // aviso/error del robot
         d.className='hrow fault'+(h.is_error?' err':'');
         var txt=h.message?t(h.message):t((h.is_error?'Error':'Aviso')+' (código {code})',{code:h.code});
+        txt=esc(txt);
         d.innerHTML='<div class="htop"><span class="hbadge '+(h.is_error?'err':'warn')+'">'+(h.is_error?t('Error'):t('Aviso'))+'</span>'+
-          '<span class="hwhen">'+t(h.day)+' '+h.date+' · '+h.time_hm+'</span></div>'+
+          '<span class="hwhen">'+esc(t(h.day))+' '+esc(h.date)+' · '+esc(h.time_hm)+'</span></div>'+
           '<div class="hmid">⚠ '+txt+'</div>';
         el.appendChild(d); return;
       }
-      var badge=h.type==='programada'?('<span class="hbadge sched">'+t('Programada')+(h.sched?(' · '+h.sched):'')+'</span>'):'<span class="hbadge man">'+t('Manual')+'</span>';
+      var badge=h.type==='programada'?('<span class="hbadge sched">'+t('Programada')+(h.sched?(' · '+esc(h.sched)):'')+'</span>'):'<span class="hbadge man">'+t('Manual')+'</span>';
       var rooms=(h.rooms&&h.rooms.length)?h.rooms.join(', '):t('Toda la casa');
-      d.innerHTML='<div class="htop">'+badge+'<span class="hwhen">'+t(h.day)+' '+h.date+' · '+h.time_hm+'</span></div>'+
-        '<div class="hmid">'+rooms+'</div>'+
-        '<div class="hbot">'+(h.area?h.area+' m²':'—')+' · '+(h.duration?h.duration+' min':'—')+(h.map_name?(' · '+h.map_name):'')+'</div>';
+      d.innerHTML='<div class="htop">'+badge+'<span class="hwhen">'+esc(t(h.day))+' '+esc(h.date)+' · '+esc(h.time_hm)+'</span></div>'+
+        '<div class="hmid">'+esc(rooms)+'</div>'+
+        '<div class="hbot">'+(h.area?esc(h.area)+' m²':'—')+' · '+(h.duration?esc(h.duration)+' min':'—')+(h.map_name?(' · '+esc(h.map_name)):'')+'</div>';
       el.appendChild(d);
     });
   }
