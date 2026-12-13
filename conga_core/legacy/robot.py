@@ -324,7 +324,7 @@ class LegacyRobot:
             # compartido, que no encaja con los horarios por habitación de CA.
             return {"result": 0}
         self.log(f"  [legacy] comando '{c}' aún no soportado en la generación legacy")
-        return {"ok": False, "error": f"'{c}' no soportado (legacy)"}
+        return {"ok": False, "unsupported": True, "error": f"'{c}' no soportado (legacy)"}
 
     # ---------------- secuencias de varios pasos (portadas de @agnoc) ----------------
     def _in_background(self, fn, *args) -> dict:
