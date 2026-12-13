@@ -438,8 +438,8 @@
         <div class="seg" data-cmd="fan"><button data-v="Off" id="fanOffBtn">Off</button><button data-v="Eco">Eco</button><button data-v="Normal" aria-pressed="true">Normal</button><button data-v="Turbo">Turbo</button></div>
         <div class="phead norobeye">Agua</div>
         <div class="seg norobeye" data-cmd="water"><button data-v="Off">Off</button><button data-v="Bajo">Bajo</button><button data-v="Medio" aria-pressed="true">Medio</button><button data-v="Alto">Alto</button></div>
-        <div class="phead norobeye notuya">Mopa</div>
-        <div class="seg norobeye notuya" data-cmd="mop"><button data-v="Off">Off</button><button data-v="Estándar" aria-pressed="true">Estándar</button><button data-v="Fuerte">Fuerte</button><button data-v="Potente">Potente</button></div>
+        <div class="phead norobeye notuya nolegacy">Mopa</div>
+        <div class="seg norobeye notuya nolegacy" data-cmd="mop"><button data-v="Off">Off</button><button data-v="Estándar" aria-pressed="true">Estándar</button><button data-v="Fuerte">Fuerte</button><button data-v="Potente">Potente</button></div>
         <div class="row notuya" style="margin-top:8px"><div class="rt"><div class="t">Doble pasada (x2)</div><div class="d">Pasa dos veces por cada zona</div></div><button class="toggle" id="twiceTog"></button></div>
         <div class="btnrow">
           <button class="btn notuya" id="cleanSel" disabled>Limpiar selección</button>
@@ -452,8 +452,8 @@
         <div id="zoneList"></div>
         <div class="zbtns">
           <button class="btn zadd" data-kind="nogo" style="background:var(--critical);box-shadow:none">+ Prohibida</button>
-          <button class="btn zadd" data-kind="nomop" style="background:var(--water);box-shadow:none">+ Sin fregona</button>
-          <button class="btn zadd" data-kind="clean2">+ Limpieza x2</button>
+          <button class="btn zadd nolegacy" data-kind="nomop" style="background:var(--water);box-shadow:none">+ Sin fregona</button>
+          <button class="btn zadd nolegacy" data-kind="clean2">+ Limpieza x2</button>
         </div>
 
         <div class="phead" style="margin-top:18px">Editar habitaciones</div>
