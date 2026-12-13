@@ -11,6 +11,7 @@ a los opcodes legacy equivalentes (ver `command`). Lo no soportado aún se regis
 ignora sin romper nada.
 """
 from __future__ import annotations
+import base64
 import random
 import socket
 import struct
@@ -170,6 +171,7 @@ class LegacyRobot:
         self._unhandled = set()        # opcodes ya avisados (para no llenar el log)
         self._lmap = {}                # última sección conocida de cada parte del mapa legacy
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
+        self._cells_src = self._cells = None   # rejilla decodificada (para cleaning_room)
         self._last_zones = None
         self._trail_last = None
         self._trail_map = None
@@ -834,6 +836,7 @@ class LegacyRobot:
             s.repeat_clean = g(9)
         if g(1):
             s.map_head_id = g(1)
+        self._update_cleaning_room()
         self._notify()
 
     # ---------------- mapa ----------------
@@ -863,6 +866,7 @@ class LegacyRobot:
         self.map_empty = False
         self.pose = self.map.get("robot")
         self._accumulate_trail()
+        self._update_cleaning_room()
         zsig = json.dumps(self.map.get("stored_zones", []), sort_keys=True)
         if self.map["cells_b64"] != self._last_cells or zsig != self._last_zones:
             self._last_cells, self._last_zones = self.map["cells_b64"], zsig
@@ -906,7 +910,32 @@ class LegacyRobot:
         m["robot"] = self.pose = cell
         m["robot_world"] = {"x": p["x"], "y": p["y"]}
         self._accumulate_trail()
+        self._update_cleaning_room()
         self._fire(self.on_pose)
+
+    def _update_cleaning_room(self):
+        """El robot legacy no informa de qué habitación limpia (no hay cleaning_roomId): se deduce
+        de la celda del mapa bajo su posición. Un segmento «ya limpiado» (id + 50) cuenta como su
+        habitación. Fuera de una limpieza, o si no está sobre una habitación con nombre, es None."""
+        s, m = self.state, self.map
+        room = None
+        pose = (m or {}).get("robot")
+        try:
+            if m and pose and s.state == "cleaning" and m.get("cells_b64"):
+                if m["cells_b64"] is not self._cells_src:
+                    self._cells_src, self._cells = m["cells_b64"], base64.b64decode(m["cells_b64"])
+                w, h = m["bbox"][2], m["bbox"][3]
+                x, y = int(round(pose["x"])), int(round(pose["y"]))
+                if 0 <= x < w and 0 <= y < h and len(self._cells) >= w * h:
+                    v = self._cells[y * w + x]
+                    named = {r["id"] for r in m.get("rooms", []) if r.get("named", True)}
+                    if v in named:
+                        room = v
+                    elif v - cmap.CLEANED_OFFSET in named:
+                        room = v - cmap.CLEANED_OFFSET
+        except (ValueError, OverflowError, TypeError, KeyError, IndexError):
+            room = None      # una pose o un mapa raros (p. ej. NaN) no deben cortar la notificación de estado
+        s.cleaning_room = room
 
     def _accumulate_trail(self):
         """Traza del recorrido en METROS mientras limpia (mismo criterio que RealRobot)."""
