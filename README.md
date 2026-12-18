@@ -377,6 +377,14 @@ Since **v0.25.0** Clean Assistant ships a second backend for it, ported to Pytho
 live map and the room-cleaning command match the real ones byte for byte. It hasn't been
 tested live on a robot yet, hence **experimental** — feedback is very welcome.
 
+**Robot without Wi-Fi?** (new battery, factory reset, or the Cecotec app no longer lets you
+in): you don't need the app. [`tools/conga_wifi.py`](tools/conga_wifi.py) gives the robot its
+Wi-Fi the way the app does, over the robot's own pairing network, with no cloud or account:
+`python tools/conga_wifi.py` (Linux with NetworkManager; `--manual` on any OS if you join the
+`CongaLaser_*` network yourself). It needs a **2.4 GHz** network, and the name and password travel
+unencrypted over the robot's open network, so do it with nobody around. Details at the top of
+the script.
+
 1. In the app's **Configuration**, set **`BACKEND`** to **`legacy`** and restart the app.
 2. Point **`cecotec.das.3irobotix.net`** to the **Home Assistant IP** — with your DNS server
    (AdGuard Home, Pi-hole, router) or, if you have root on the robot, in its `/etc/hosts`
