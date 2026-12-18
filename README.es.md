@@ -290,6 +290,14 @@ y `:8001/:8002/:8006` (OTA/historial). Los certificados, mapas, zonas, horarios,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
 (3090 / 3490 / 4090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
 
+**Seguridad:** la interfaz web y la API **no tienen autenticación por defecto**. En la app de Home
+Assistant no hace falta (solo se abren por ingress, con tu sesión de HA); con Docker el puerto 8000
+queda publicado, así que cualquiera que llegue a él puede manejar el robot. No lo expongas a internet
+y pon **`UI_PASSWORD`** en el `.env`: el navegador la pedirá (con el usuario que quieras) para la
+interfaz, la API y el WebSocket, y las órdenes solo se aceptarán desde la propia página. Está
+desactivada mientras no la definas. Detrás de un proxy inverso que reescriba `Host`, conserva
+`X-Forwarded-Host`.
+
 ## App de Home Assistant (ingress)
 
 Este repositorio **es también un repositorio de Apps de Home Assistant** (add-ons; ver
