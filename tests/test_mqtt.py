@@ -68,6 +68,20 @@ for topic, payload, _ in fake.pubs:
 for ct in sorted(cmd_topics):
     assert any(mqtt_match(s, ct) for s in fake.subs), f"command_topic SIN suscripcion: {ct}"
 print("cobertura de suscripciones OK:", len(cmd_topics), "command_topics, todas suscritas")
+
+# --- 0b. todo config de discovery lleva el MISMO bloque `device` completo ---
+# (si un sensor llega a HA antes que el aspirador con solo `identifiers`, el dispositivo nace sin
+#  nombre y los entity_id salen con un prefijo equivocado: sensor.localhost_bateria)
+devices = {}
+for topic, payload, _ in fake.pubs:
+    if topic.endswith("/config") and payload:
+        dev = json.loads(payload).get("device")
+        assert dev, f"config sin bloque device: {topic}"
+        for k in ("identifiers", "name", "manufacturer", "model"):
+            assert dev.get(k), f"device sin '{k}' en {topic}: {dev}"
+        devices[topic] = json.dumps(dev, sort_keys=True)
+assert len(set(devices.values())) == 1, "los configs no comparten el mismo bloque device"
+print("bloque device completo y unico en", len(devices), "configs de discovery")
 fake.pubs.clear(); fake.subs.clear()
 
 # --- 1. discovery ---
