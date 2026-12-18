@@ -1363,6 +1363,11 @@ async def post_command(payload: dict):
     if action in ("start", "clean_rooms", "clean_all"):
         _resend_zones_and_prefs()
     result = robot.command(control)
+    if isinstance(result, dict) and result.get("unsupported"):
+        # el robot no admite este comando: no se refleja como si se hubiera aplicado (ni en el
+        # estado local ni en lo publicado en HA), para que la interfaz no muestre un valor que
+        # el robot nunca recibió
+        return {"ok": False, "error": result.get("error"), "sent": control}
     if action in ("start", "clean_rooms", "clean_all"):   # limpieza lanzada desde CA -> "manual"
         _clean_trigger["ts"] = time.time()
         _clean_trigger["rooms"] = payload.get("rooms", [])
