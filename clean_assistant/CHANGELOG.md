@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.38.2
+- **La pausa ya no manda el robot a la base.** Al final de una limpieza, algunos firmwares (7090) pasan a
+  «volviendo a la base» tras pausar. Si eso ocurre en los 15 s siguientes a una pausa, Clean Assistant
+  cancela la vuelta solo, desde HA o desde el panel. Gracias a @Nachox07 (#37).
+- **Backend legacy (3090/3490/4090) probado en vivo en un 4090 real**, y nueve mejoras de @NotasAnte (#12):
+  - Cada entidad de HA lleva el bloque completo del dispositivo (adiós a `sensor.localhost_*`) (#38).
+  - Si el robot rechaza una orden como no soportada, la web ya no muestra el valor como aplicado (#43).
+  - Se ocultan en el legacy los controles que no hacen nada (mopa, limpieza doble…) (#44).
+  - Se detecta antes cuando el robot desaparece de la red (keepalive TCP) (#45).
+  - Habitación actual según la posición del robot en el mapa (#46).
+  - Seguridad: los textos del robot y de la API se escapan en la web (#40) y los mapas comprimidos tienen
+    un tamaño máximo al descomprimirse (#41).
+  - Contraseña opcional para la web y la API con `UI_PASSWORD` (solo instalación con Docker; el add-on
+    no cambia) (#42).
+  - `tools/conga_wifi.py`: dar la Wi-Fi a un Conga antiguo sin la app de Cecotec (#39).
+
 ## 0.38.1
 - **Aviso en el primer arranque:** si Clean Assistant cambia ajustes del robot al configurarse
   (actualizaciones automáticas desactivadas y vaciado de la base tras cada limpieza), la web lo avisa una

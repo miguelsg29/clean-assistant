@@ -374,8 +374,10 @@ generation** — e.g. the 4690 uses the new protocol and the 4090 the old one.
 Since **v0.25.0** Clean Assistant ships a second backend for it, ported to Python from
 `@agnoc/core` and validated against a **real traffic capture of a Conga 4090** (thanks to
 [@mactron254](https://github.com/miguelsg29/clean-assistant/issues/12)): our replies, the
-live map and the room-cleaning command match the real ones byte for byte. It hasn't been
-tested live on a robot yet, hence **experimental** — feedback is very welcome.
+live map and the room-cleaning command match the real ones byte for byte. Since **v0.38.2** it
+has also been **tested live end to end on a real 4090** by
+[@NotasAnte](https://github.com/miguelsg29/clean-assistant/issues/12) (rooms, schedules, no-go
+zones, reconnects). It stays **experimental** until more models report in — feedback is very welcome.
 
 **Robot without Wi-Fi?** (new battery, factory reset, or the Cecotec app no longer lets you
 in): you don't need the app. [`tools/conga_wifi.py`](tools/conga_wifi.py) gives the robot its

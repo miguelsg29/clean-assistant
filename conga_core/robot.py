@@ -74,6 +74,10 @@ class RealRobot:
     def command(self, control: dict) -> dict:
         """Envía un objeto `control` al robot (envuelto en to_bind)."""
         self._note_planned(control)
+        if control == cmd.pause():
+            self._pause_ts = time.time()         # ver _apply_report: pausa que acaba «volviendo»
+        elif control.get("control") == "set_mode" and control.get("type") in (0, 3):
+            self._pause_ts = 0.0
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_ORDER and self.state.map_head_id):
             # el horario inmediato va sin agua, pero el 3890 parece comprobar su nivel de agua
@@ -121,6 +125,7 @@ class RealRobot:
         return self.state
 
     ONEOFF_START_TIMEOUT_S = 300
+    PAUSE_TO_RETURN_S = 15
 
     def _note_planned(self, control: dict):
         """Apunta qué habitaciones se han pedido limpiar (desde CA, HA o la app oficial). Algunos
@@ -743,6 +748,14 @@ class RealRobot:
         """Estado del robot: report_data, o to_bind con control=status (6090)."""
         prev = self.state.state
         self.state.update_from_report(data)
+        # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
+        # (workMode 10), ignora la pausa y se va a buscar la base. Lo único que lo para es cancelar
+        # la vuelta, así que se envía sola (#37, @Nachox07). Sirve para la web y para HA.
+        if (self.state.state == "returning" and prev != "returning"
+                and time.time() - getattr(self, "_pause_ts", 0.0) < self.PAUSE_TO_RETURN_S):
+            self._pause_ts = 0.0
+            self.log("  [robot] la pausa no lo detuvo (vuelve a la base): cancelo la vuelta")
+            self.command(cmd.cancel_home())
         if self.state.state != prev:
             wm = data.get("workMode")
             self.log(f"  [robot] estado -> {self.state.state} "

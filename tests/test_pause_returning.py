@@ -1,0 +1,46 @@
+"""Pausa que el robot convierte en «volver a la base» (7090 al acabar, #37): se cancela la vuelta."""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+
+os.environ["DATA_DIR"] = tempfile.mkdtemp()
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from conga_core import commands as cmd
+from conga_core.config import RobotConfig
+from conga_core.robot import RealRobot
+import conga_core.ws as w
+
+sent = []
+w.send = lambda s, m, **k: sent.append(json.loads(json.loads(m)["content"]))
+cfg = RobotConfig(); cfg.project_type = "CECOTECCRL30V-7003"
+r = RealRobot.__new__(RealRobot)
+r.cfg = cfg; r.log = lambda *a: None
+r._lock = threading.Lock(); r._wlock = threading.Lock(); r._sock = object()
+r._oneoff = None; r._prefs = {}; r.rooms_meta = lambda: {}; r.planned_rooms = (0.0, [])
+r._last_fault_log = 0; r.trail = []; r._trail_last = None
+r._query_startup = lambda: None; r._notify = lambda: None
+from conga_core.state import RobotState
+r.state = RobotState()
+
+r._apply_report({"workMode": 10, "chargeStatus": 0, "faultCode": 0})      # acabó las habitaciones
+assert r.state.state == "cleaning"
+r.command(cmd.pause())
+sent.clear()
+r._apply_report({"workMode": 5, "chargeStatus": 0, "faultCode": 0})       # se va a la base
+assert sent == [cmd.cancel_home()], sent
+
+# volver a la base pedido a propósito (sin pausa previa): no se cancela
+sent.clear(); r._apply_report({"workMode": 1, "chargeStatus": 0})
+r.command(cmd.home()); sent.clear()
+r._apply_report({"workMode": 5, "chargeStatus": 0})
+assert sent == [], sent
+
+# una pausa antigua (más de 15 s) tampoco
+r._apply_report({"workMode": 1, "chargeStatus": 0})
+r.command(cmd.pause()); r._pause_ts -= 20; sent.clear()
+r._apply_report({"workMode": 5, "chargeStatus": 0})
+assert sent == [], sent
+print("OK pausa -> volviendo")

@@ -12,7 +12,7 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   3890 Ultra, reconocidos por su `project_type`. Cada modelo limpia habitaciones como su app
   oficial (orden directa, plan o horario inmediato). *(v0.37)*
 - **Conga antiguos 3090 / 3490 / 4090** (`legacy`, experimental): protocolo TCP portado de
-  `@agnoc/core`; habitaciones, mapas, horarios, «Ir aquí», mapa nuevo pendiente. *(v0.25–v0.31)*
+  `@agnoc/core`; habitaciones, mapas, horarios, «Ir aquí», mapa nuevo pendiente; probado en vivo en un 4090 real (#12). *(v0.25–v0.38)*
 - **Rowenta X-plorer Serie 80** (`robeye`, experimental): API local del robot; mapa, habitaciones,
   limpieza completa y por habitaciones, estado «Volviendo a la base». *(v0.32–v0.34)*
 - **Conga sobre Tuya — 8290** (`tuya`, experimental): protocolo Tuya 3.3/3.4 en local con la
