@@ -146,6 +146,7 @@ class MqttBridge:
         self.sensors_reset = None       # callback -> 'Hecho' (sensores limpios)
         self._sensors_last = None
         self._battery_last = None
+        self._stat_last = {}            # "area"/"time" -> último valor de la limpieza (ver _session_stat)
         self.lang_provider = None       # callback -> código de idioma ('es','en',...), ver backend/i18n.py
         self.pre_clean_resend = None    # callback opcional (resend_before_clean): reenvía zonas y
                                          # fan/water/mop/mode al robot justo antes de un arranque
@@ -864,6 +865,17 @@ class MqttBridge:
         self._dock_last = state
         return state
 
+    def _session_stat(self, key, value, active):
+        """Área/tiempo de la limpieza para HA. El robot pone sus contadores a 0 cuando la limpieza se
+        corta (parar, volver a la base…), y los sensores mostraban 0 m² / 0 min. Fuera de una limpieza
+        en curso se mantiene el último valor > 0; un 0 limpiando es una limpieza nueva y sí se publica."""
+        if value is None:
+            return None
+        if value or active:
+            self._stat_last[key] = value
+            return value
+        return self._stat_last.get(key, value)
+
     def publish_state(self):
         if not self.client:
             return
@@ -884,10 +896,13 @@ class MqttBridge:
         self._pub(self.t_state, json.dumps(payload))
         # traducido (ver el comentario equivalente en publish_discovery más arriba)
         self._pub(f"conga/{self.node}/warning", t(self._lang(), s.warning or ""))
-        if s.area is not None:
-            self._pub(f"conga/{self.node}/area", s.area)
-        if s.clean_time is not None:
-            self._pub(f"conga/{self.node}/time", s.clean_time)
+        active = s.state in ("cleaning", "mapping")
+        area = self._session_stat("area", s.area, active)
+        if area is not None:
+            self._pub(f"conga/{self.node}/area", area)
+        clean_time = self._session_stat("time", s.clean_time, active)
+        if clean_time is not None:
+            self._pub(f"conga/{self.node}/time", clean_time)
         self._pub(f"conga/{self.node}/room_now", self._current_room_name())
         if s.quiet:
             self._pub(f"conga/{self.node}/quiet", "on" if s.quiet.get("is_open") else "off")
