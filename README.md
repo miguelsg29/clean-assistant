@@ -409,9 +409,18 @@ the robot's Wi-Fi network.
 (they show up as *Scheduled* in the history). Home Assistant has to be running for them to
 fire.
 
+**Good to know:**
+- The robot reports dock/station **status codes 21xx** in `fault` (e.g. 2110 when starting,
+  2102/2104 while returning, 2103/2104/2105 when docked). They are **not errors**: Clean
+  Assistant doesn't treat them as such, and the vacuum keeps its normal state.
+- The robot doesn't report which room it is cleaning; Clean Assistant **works it out from its
+  position on the map**, and the history lists the rooms from that.
+- A robot-side quirk: sending **"go to a spot"** in the middle of a clean and then
+  **"return to dock"** can leave the robot searching for the dock for several minutes (about
+  15 in one test on a 4090) before it docks by itself.
+
 **Not yet:** deleting maps. "No-mop" zones don't exist in that
-generation, and the history can't list which rooms were cleaned (the robot doesn't report
-the current room). Home Assistant shows it as **"Conga 3xxx/4xxx (legacy)"**.
+generation. Home Assistant shows it as **"Conga 3xxx/4xxx (legacy)"**.
 
 ### Rowenta X-plorer Serie 80 — `robeye` backend (experimental)
 
