@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.3
+- **Clean Assistant ya no da la identidad de tu robot a otro.** En el login se comprueba el número de serie
+  (`sn`) que envía el robot: si es de otro robot, no se le responde y se avisa en el registro. Si te falta
+  la MAC (p. ej. robot en otra VLAN), se aprende del propio robot. **Si tras actualizar el robot no conecta
+  y el registro dice «LOGIN de otro robot», revisa `ROBOT_SN`.** Gracias a @jguillen-lab (#48, #51).
+- **Reconexiones más fiables:** una conexión nueva al 9090 ya no le quita el sitio a la del robot antes del
+  login, y una conexión vieja que se cierra tarde ya no lo marca como desconectado (#51).
+- **`MQTT_NODE`** (instalación con Docker): nombre propio en los topics para tener varias instalaciones en
+  el mismo broker. Sin definir, todo sigue igual (`conga8090`) (#51).
+- **Área y tiempo en HA:** al cortar una limpieza, los sensores conservan el último valor en vez de bajar a
+  0 m² / 0 min. Gracias a @NotasAnte (#50).
+- README del backend legacy: códigos 21xx de la base, habitación actual por posición y una rareza de
+  «ir a un punto». Gracias a @NotasAnte (#49).
+
 ## 0.38.2
 - **La pausa ya no manda el robot a la base.** Al final de una limpieza, algunos firmwares (7090) pasan a
   «volviendo a la base» tras pausar. Si eso ocurre en los 15 s siguientes a una pausa, Clean Assistant
