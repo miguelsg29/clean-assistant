@@ -76,6 +76,9 @@ CONGA_MODELS = {
 }
 
 
+DEFAULT_NODE = "conga8090"
+
+
 def _safe_id(s) -> str:
     """El object_id de los topics de descubrimiento MQTT solo admite [a-zA-Z0-9_-]; HA rechaza
     'ñ', tildes o espacios (p. ej. un horario llamado 'Baño matrimonio'). Sustituye lo no
@@ -123,7 +126,9 @@ class MqttBridge:
         self.user = env("MQTT_USER")
         self.password = env("MQTT_PASS") or env("MQTT_PASSWORD")
         self._env_did = env("ROBOT_DID", "123456")
-        self.node = "conga8090"
+        # nombre de este robot en los topics (conga/<nodo>/...). Con varias instalaciones en el mismo
+        # broker, cada una necesita el suyo (MQTT_NODE); si no, comparten estado y comandos
+        self.node = _safe_id((env("MQTT_NODE") or "").strip()) or DEFAULT_NODE
         self.uid = self._current_uid()
         self._published_uid = None
         self._disc_cache = {}            # topic de config -> último payload publicado (ver _pub)
@@ -230,16 +235,21 @@ class MqttBridge:
     def enabled(self) -> bool:
         return bool(self.host)
 
+    def _client_id(self) -> str:
+        """Con un nodo propio va también en el client_id: dos instalaciones nuevas aún no saben su DID
+        y usarían el mismo, y el broker echa a una cada vez que entra la otra."""
+        return f"{self.uid}_ca" if self.node == DEFAULT_NODE else f"{self.uid}_{self.node}_ca"
+
     # ---------------- ciclo de vida ----------------
     def start(self):
         if not self.enabled():
             return
         import paho.mqtt.client as mqtt
+        client_id = self._client_id()
         try:
-            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
-                                      client_id=f"{self.uid}_ca")
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
         except (AttributeError, TypeError):        # respaldo paho 1.x
-            self.client = mqtt.Client(client_id=f"{self.uid}_ca")
+            self.client = mqtt.Client(client_id=client_id)
         if self.user:
             self.client.username_pw_set(self.user, self.password or None)
         self.client.will_set(self.t_avail, "offline", retain=True)
