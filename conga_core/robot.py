@@ -20,7 +20,7 @@ import time
 from . import ws
 from . import commands as cmd
 from . import map as cmap
-from .config import WS_MAGIC, RobotConfig
+from .config import WS_MAGIC, RobotConfig, load_identity, real_mac, real_sn, save_identity
 from .state import RobotState, WARN_MESSAGES
 
 
@@ -65,6 +65,8 @@ class RealRobot:
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
         self._last_zones = None        # firma de las zonas del último mapa (paredes virtuales)
         self._got_map = False          # ya llegó un mapa real del robot en esta sesión
+        self._id_lock = threading.Lock()   # comprobar y aprender la identidad, de un login en un login
+        self._foreign_log = {}         # {sn: hora} del último aviso de login de otro robot
 
     # ---------------- interfaz común (como MockRobot) ----------------
     def start(self):
@@ -253,10 +255,6 @@ class RealRobot:
                 tls.close()
                 return
             self.log("  [robot] conectado")
-            self._diag = {"quiet": 0, "info": 0}
-            self._got_map = False
-            self._last_zones = None
-            self.reconnected = True   # tras (re)conectar, CA re-envía las zonas (se pierden al reiniciar)
             if self.link == "cloud":
                 cloud = None
                 try:
@@ -264,6 +262,7 @@ class RealRobot:
                 except Exception as e:
                     self.log(f"  [cloud] nube no accesible ({e}); sigo en LOCAL esta sesión")
                 if cloud:
+                    self._new_session()
                     self._relay_cloud(tls, cloud)   # bloquea hasta cerrar; la app oficial funciona
                     return
                 if not self.cfg.configured:
@@ -277,9 +276,8 @@ class RealRobot:
                         pass
                     return
                 # si la nube falla, cae al impersonador local (abajo)
-            with self._lock:
-                self._sock = tls
             while True:
+                self._take_session(tls, only_if_free=True)
                 opcode, payload = ws.read_frame(tls)
                 if opcode is None or opcode == 0x8:
                     self.log("  [robot] desconectado")
@@ -287,20 +285,96 @@ class RealRobot:
                 if opcode == 0x9:                       # ping -> pong
                     ws.send(tls, payload or b"", opcode=0xA)
                     continue
-                if payload:
-                    self._handle_msg(tls, payload)
+                if payload and self._handle_msg(tls, payload) is False:
+                    break                               # es otro robot: se corta sin responderle
         except Exception as e:
             self.log(f"  [robot] error: {e}")
         finally:
             with self._lock:
-                if self._sock is tls:
+                ours = self._sock is tls
+                if ours:      # si no (otro robot, conexión vieja), el nuestro sigue conectado
                     self._sock = None
-            self.state.online = False
-            self._notify()
+                    self.state.online = False
+            if ours:
+                self._notify()
             try:
                 tls.close()
             except Exception:
                 pass
+
+    def _new_session(self):
+        """Olvida lo que solo valía para la conexión anterior del robot."""
+        self._diag = {"quiet": 0, "info": 0}
+        self._got_map = False
+        self._last_zones = None
+        self.reconnected = True   # tras (re)conectar, CA re-envía las zonas (se pierden al reiniciar)
+
+    def _take_session(self, tls, only_if_free=False):
+        """Esta conexión pasa a ser la del robot (la que recibe los comandos). Si ya hay otra, solo la
+        sustituye un login aceptado: conectarse no dice quién es, y un segundo robot que llegue al
+        mismo puerto dejaría sin conexión al que está funcionando."""
+        with self._lock:
+            if self._sock is tls or (only_if_free and self._sock is not None):
+                return
+            self._sock = tls
+            self._new_session()     # dentro del bloqueo: ver el mapa en _handle_msg
+
+    # ---------------- ¿es nuestro robot? ----------------
+    FOREIGN_LOG_S = 600
+
+    def _is_our_robot(self, login) -> bool:
+        """Compara el robot que hace login (`login`: el content de su petición, con sn, mac…) con el
+        configurado. Responder a otro le daría la identidad del nuestro, y algún firmware la guarda
+        (#14). De paso aprende el SN y la MAC si faltaban."""
+        try:
+            login = json.loads(login) if isinstance(login, str) else login
+        except ValueError:
+            login = None
+        if not isinstance(login, dict):
+            login = {}
+        # un SN de relleno cuenta como «no dice su SN»: es lo que manda un robot que guardó la
+        # identidad de ejemplo (#14), y hay que responderle para que recupere la suya
+        sn, mac = real_sn(login.get("sn")), real_mac(login.get("mac"))
+        c = self.cfg
+        with self._id_lock:                 # dos robots a la vez: solo uno puede ser el que se aprende
+            our_sn, our_mac = real_sn(c.sn), real_mac(c.mac)
+            same_mac = bool(mac) and mac == our_mac
+            other_mac = bool(mac and our_mac) and mac != our_mac
+            if sn and (sn != our_sn if our_sn else other_mac):
+                self._warn_other_sn(sn, our_sn, same_mac)
+                return same_mac             # misma MAC: es el nuestro, con el SN mal puesto
+            learned = {}
+            if sn and not our_sn:
+                learned["sn"] = sn
+            if sn and mac and not our_mac:  # sin SN no se sabe de quién es esa MAC
+                learned["mac"] = mac
+            if learned:
+                self._learn(learned)
+        return True
+
+    def _warn_other_sn(self, sn, our_sn, same_mac):
+        """Un robot rechazado reintenta sin parar: se avisa como mucho cada FOREIGN_LOG_S."""
+        if time.time() - self._foreign_log.get(sn, 0) < self.FOREIGN_LOG_S:
+            return
+        self._foreign_log[sn] = time.time()
+        fix = "corrige ROBOT_SN (si hay un identity.json, manda el SN que tenga)"
+        if same_mac:
+            self.log(f"  [robot] el robot dice tener el SN {sn}, pero está configurado {our_sn}. Su MAC "
+                     f"coincide, así que se le responde; {fix}")
+        else:
+            self.log(f"  [!] LOGIN de otro robot (SN {sn}; el configurado es {our_sn or 'desconocido'}): no "
+                     "se le responde, para no darle la identidad del tuyo. Cada robot necesita su propia "
+                     f"instalación. Si este ES tu robot, {fix}")
+
+    def _learn(self, ident: dict):
+        """Completa la identidad con lo que el propio robot dice en el login (p. ej. la MAC, que por
+        ARP no se ve si está en otra VLAN). Solo se guarda si ya hay un identity.json de este robot:
+        con los IDs puestos a mano, crearlo haría que dejaran de mandar los de la configuración."""
+        self.cfg.apply_identity(ident)
+        self.log(f"  [robot] dato aprendido del propio robot en el login: {ident}")
+        saved = load_identity()
+        if str(saved.get("did")) == str(self.cfg.did):
+            save_identity({**saved, **ident})
 
     # ---------------- modo cloud (pasarela robot <-> nube real) ----------------
     _NOISE = ("heart-beat", "report_data", "info_report", "get_notice_config",
@@ -372,19 +446,21 @@ class RealRobot:
                 try: s.close()
                 except Exception: pass
 
-    def _set_no_map(self):
+    def _set_no_map(self, tls=None):
         """El robot ha devuelto un mapa vacío: no tiene mapa (se han borrado todos).
-        Limpia la vista para no seguir mostrando el mapa anterior."""
-        if self.map is None and self.map_empty:
-            return
-        self.map = None
-        self.pose = None
-        self.trail = []
-        self._trail_last = None
-        self.map_empty = True
-        self._got_map = True
-        self._last_cells = None
-        self._last_zones = None
+        Limpia la vista para no seguir mostrando el mapa anterior. Con `tls`, solo si esa conexión
+        sigue siendo la que está en uso."""
+        with self._lock:
+            if (tls is not None and self._sock is not tls) or (self.map is None and self.map_empty):
+                return
+            self.map = None
+            self.pose = None
+            self.trail = []
+            self._trail_last = None
+            self.map_empty = True
+            self._got_map = True
+            self._last_cells = None
+            self._last_zones = None
         self.log("  [robot] sin mapa (se han borrado todos)")
         self._notify_map()
 
@@ -637,25 +713,37 @@ class RealRobot:
                 self.command(cmd.get_map_all(self.state.map_head_id))
 
     def _handle_msg(self, tls, payload: bytes):
+        """Atiende un mensaje del robot. Devuelve False si hay que cortar (login de otro robot)."""
         if payload.strip() == b"libuwsc":
             ws.send(tls, b"libuwsc")
             return
+        # solo la conexión en uso cambia el estado; las demás (otro robot que aún no ha hecho login,
+        # una conexión vieja) solo pueden hacer login o mantenerse vivas
+        in_use = self._sock is tls
         # Frame de mapa (binario, no JSON): syn_no_cache con zlib comprimido.
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload
                                        or b"sweeper-map" in payload):
+            if not in_use:
+                return
             try:
                 m = cmap.decode_map(payload)
-                self.map = m
-                self.map_empty = False
-                self._got_map = True
-                self.pose = m.get("robot")
-                self._accumulate_trail(m)
                 cells = m.get("cells_b64")
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
-                if cells != self._last_cells or zsig != self._last_zones:
-                    # cambió la rejilla o las zonas guardadas: mapa completo
+                with self._lock:
+                    # decodificar lleva un rato: si mientras tanto el robot ha reconectado, este mapa es
+                    # de la conexión vieja y no debe pisar el de la nueva ni darlo por recibido
+                    if self._sock is not tls:
+                        return
+                    self.map = m
+                    self.map_empty = False
+                    self._got_map = True
+                    self.pose = m.get("robot")
+                    self._accumulate_trail(m)
+                    changed = cells != self._last_cells or zsig != self._last_zones
                     self._last_cells = cells
                     self._last_zones = zsig
+                if changed:
+                    # cambió la rejilla o las zonas guardadas: mapa completo
                     # al limpiar, la rejilla cambia en cada mapa (celdas ya limpiadas) y el firmware
                     # crea segmentos temporales sin nombre: solo se registra si cambia el mapa en sí
                     # (nombre, tamaño o habitaciones con nombre). Antes llenaba el registro (#30)
@@ -671,7 +759,7 @@ class RealRobot:
                     self._notify_pose()
             except ValueError as e:
                 if "vac" in str(e).lower():         # robot sin mapa (borrados todos): limpia
-                    self._set_no_map()
+                    self._set_no_map(tls)
                 else:
                     self.log(f"  [!] mapa no decodificado: {e}")
             except Exception as e:
@@ -692,6 +780,9 @@ class RealRobot:
                 self.log("  [robot] LOGIN sin identidad real del robot: no se responde (se espera a "
                          "aprenderla o a que la configures)")
                 return
+            if not self._is_our_robot(msg.get("content")):
+                return False
+            self._take_session(tls)
             self.log("  [robot] LOGIN")
             resp = {"code": 0, "traceId": trace,
                     "service": "sweeper-robot-center/auth/login",
@@ -703,7 +794,9 @@ class RealRobot:
                         "BIND_LIST": f"[\"{c.userid}\"]"},
                         "clientType": "ROBOT", "id": str(c.did), "resetCode": 0}}
             ws.send(tls, json.dumps(resp))
-            self.state.online = True
+            with self._lock:
+                if self._sock is tls:
+                    self.state.online = True
             # arranca las consultas (mapa, estado, consumibles, horarios…) YA tras el login: algunos
             # modelos (p. ej. 4690) NO envían report_data solos al conectar, así que sin esto no
             # habría estado/mapa/consumibles hasta forzar un cambio de mapa (issue #1, @teosoft0).
@@ -714,6 +807,9 @@ class RealRobot:
         if service == "heart-beat":
             ws.send(tls, json.dumps({"code": 0, "traceId": trace,
                                      "service": "heart-beat", "result": _now_ms()}))
+            return
+
+        if not in_use:
             return
 
         if service.endswith("device/report_data"):

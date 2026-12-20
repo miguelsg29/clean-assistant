@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass
 
 # GUID mágico del handshake WebSocket (RFC 6455) que usa el firmware del robot.
@@ -38,6 +39,27 @@ def make_synthetic_jwt(did, factory_id) -> str:
     h = b64url(json.dumps(header, separators=(",", ":")).encode())
     p = b64url(json.dumps(payload, separators=(",", ":")).encode())
     return f"{h}.{p}.SYNTHETIC0SIGNATURE0NO0VALIDATION0NEEDED000000000000000000000"
+
+
+# valores de relleno (.env.example, add-on y los de ejemplo de abajo): no identifican a ningún robot
+_PLACEHOLDER_SNS = {"0", "500400000000", "PON_AQUI_EL_SN_DE_TU_ROBOT"}
+_PLACEHOLDER_MACS = {"00:00:00:00:00:00", "12:34:56:78:9a:bc"}
+
+
+def real_sn(value) -> str:
+    """El SN si es de un robot de verdad; "" si falta o es uno de los de relleno."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    sn = str(value).strip()
+    return "" if sn in _PLACEHOLDER_SNS else sn
+
+
+def real_mac(value) -> str:
+    """La MAC normalizada (aa:bb:cc:dd:ee:ff) si es válida y real; "" si no."""
+    mac = str(value or "").strip().lower().replace("-", ":")
+    if mac in _PLACEHOLDER_MACS or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+        return ""
+    return mac
 
 
 @dataclass
