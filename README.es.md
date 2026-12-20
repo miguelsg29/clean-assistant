@@ -414,9 +414,18 @@ Assistant. Por eso **los ejecuta el propio Clean Assistant** a su hora, con la m
 por habitaciones que "Ejecutar ahora" (salen como *Programada* en el historial). Home Assistant
 tiene que estar encendido para que salten.
 
+**Conviene saber:**
+- El robot informa en `fault` de **códigos de estado 21xx** de la base/estación (p. ej., 2110
+  al arrancar, 2102/2104 volviendo, 2103/2104/2105 en la base). **No son errores**: Clean
+  Assistant no los trata como tales y el robot conserva su estado normal.
+- El robot no informa de qué habitación está limpiando; Clean Assistant **la deduce de su
+  posición en el mapa**, y el historial lista las habitaciones a partir de eso.
+- Una peculiaridad del robot: si mandas **"ir a un punto"** a mitad de una limpieza y después
+  **"volver a la base"**, el robot puede pasar varios minutos buscando la base (unos 15 en una
+  prueba con un 4090) antes de llegar a ella por sí solo.
+
 **Aún no:** borrar mapas. Las zonas "sin fregona" no existen en esa
-generación, y el historial no puede listar qué habitaciones se limpiaron (el robot no informa
-de la habitación en curso). Home Assistant lo muestra como **"Conga 3xxx/4xxx (legacy)"**.
+generación. Home Assistant lo muestra como **"Conga 3xxx/4xxx (legacy)"**.
 
 ### Rowenta X-plorer Serie 80 — backend `robeye` (experimental)
 
