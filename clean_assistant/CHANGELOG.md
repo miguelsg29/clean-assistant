@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.4
+- **Mapas grandes que no se mostraban («Error -5 … truncated stream»).** El robot parte los mensajes
+  grandes en varios trozos (el mapa tras un buen rato limpiando, o la lista de mapas cuando hay muchos) y
+  Clean Assistant solo leía el primero. Ahora los junta, en modo Local y en la pasarela a la nube.
+  Gracias a @ampueron (#52).
+- **Registro:** cada cambio de `workMode` se anota aunque el estado de HA no cambie (p. ej.
+  «workMode 1 -> 10 (sigue cleaning)»), para estudiar la pausa del 7090 al acabar las habitaciones (#37).
+
 ## 0.38.3
 - **Clean Assistant ya no da la identidad de tu robot a otro.** En el login se comprueba el número de serie
   (`sn`) que envía el robot: si es de otro robot, no se le responde y se avisa en el registro. Si te falta

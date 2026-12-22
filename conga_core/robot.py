@@ -866,6 +866,14 @@ class RealRobot:
             if self.state.state == "idle" and wm not in (0, 1, None):
                 self.log(f"  [robot] AVISO: workMode={wm} no reconocido -> 'inactivo'. "
                          f"Si estás mapeando o limpiando, apúntalo para mapearlo.")
+        elif data.get("workMode") is not None and data.get("workMode") != getattr(self, "_last_wm", None) \
+                and getattr(self, "_last_wm", None) is not None:
+            # cambio de workMode sin cambio de estado (p. ej. 1 -> 10 al acabar las habitaciones en el
+            # 7090): una línea por cambio, para poder distinguir fases que HA ve igual (#37)
+            self.log(f"  [robot] workMode {self._last_wm} -> {data.get('workMode')} "
+                     f"(sigue {self.state.state})")
+        if data.get("workMode") is not None:
+            self._last_wm = data.get("workMode")
         # faultCode nuevo: se registra en el log para ir construyendo el diccionario de
         # errores. 0 = sin fallo; 21xx = avisos de estación normales al cargar (se omiten).
         try:

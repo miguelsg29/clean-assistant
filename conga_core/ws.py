@@ -5,6 +5,7 @@ servidor (respondemos sin máscara). Portado del puente probado.
 """
 from __future__ import annotations
 import struct
+import weakref
 
 
 def recv_exact(sock, n):
@@ -27,12 +28,55 @@ def recv_http_headers(sock):
     return buf
 
 
+# Mensajes fragmentados a medio recibir, por conexión: sock -> (opcode, [trozos], tamaño)
+_partial = weakref.WeakKeyDictionary()
+MAX_MESSAGE = 32 * 1024 * 1024     # un mapa real ocupa cientos de KiB; más que esto se descarta
+
+
 def read_frame(sock):
-    """Devuelve (opcode, payload) o (None, None) si se cierra."""
+    """Devuelve el siguiente MENSAJE como (opcode, payload), o (None, None) si se cierra.
+
+    El robot parte los mensajes grandes en varios frames (bit FIN a 0 + frames de continuación,
+    opcode 0): p. ej. el mapa tras una hora limpiando o la respuesta de getMapAll con muchos mapas.
+    Antes se tomaba el primer trozo como mensaje entero y el mapa daba «Error -5 ... truncated
+    stream» (#52). Aquí se juntan los trozos y se devuelve el mensaje completo con el opcode del
+    primero. Los frames de control (ping, pong, close) pueden llegar entre trozos: se devuelven
+    al momento y el mensaje a medias se sigue juntando en la siguiente llamada."""
+    while True:
+        fin, opcode, payload = _read_one(sock)
+        if opcode is None:
+            _partial.pop(sock, None)
+            return None, None
+        if opcode >= 0x8:                       # control: nunca va fragmentado
+            return opcode, payload
+        if opcode == 0x0:                       # continuación
+            st = _partial.get(sock)
+            if st is None:
+                continue                        # sin inicio (no debería pasar): se descarta
+            op0, chunks, size = st
+            chunks.append(payload)
+            size += len(payload)
+            if size > MAX_MESSAGE:
+                _partial.pop(sock, None)
+                continue
+            if fin:
+                _partial.pop(sock, None)
+                return op0, b"".join(chunks)
+            _partial[sock] = (op0, chunks, size)
+            continue
+        if fin:                                 # mensaje en un solo frame (lo normal)
+            _partial.pop(sock, None)
+            return opcode, payload
+        _partial[sock] = (opcode, [payload], len(payload))
+
+
+def _read_one(sock):
+    """Lee UN frame: (fin, opcode, payload) o (None, None, None) si se cierra."""
     hdr = recv_exact(sock, 2)
-    if not hdr:
-        return None, None
+    if not hdr or len(hdr) < 2:
+        return None, None, None
     b1, b2 = hdr[0], hdr[1]
+    fin = bool(b1 & 0x80)
     opcode = b1 & 0x0f
     masked = (b2 & 0x80) != 0
     length = b2 & 0x7f
@@ -44,7 +88,7 @@ def read_frame(sock):
     payload = recv_exact(sock, length) if length else b""
     if masked and payload:
         payload = bytes(payload[i] ^ mask[i % 4] for i in range(len(payload)))
-    return opcode, payload
+    return fin, opcode, payload
 
 
 def send(sock, data, opcode=0x1, mask=False):
