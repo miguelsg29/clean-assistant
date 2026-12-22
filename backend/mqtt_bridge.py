@@ -156,6 +156,7 @@ class MqttBridge:
         self.pre_clean_resend = None    # callback opcional (resend_before_clean): reenvía zonas y
                                          # fan/water/mop/mode al robot justo antes de un arranque
                                          # "en frío" -- ver _resend_zones_and_prefs en app.py
+        self.due_provider = None        # callback -> ids de las habitaciones que tocan (backend/due.py)
         self._opt_reverse = {}          # {clave select: {opción traducida -> clave canónica}}, por idioma actual
         self.ha_notify_provider = None  # callback(connected: bool) -> avisa a HA de la propia
                                          # conexión MQTT de la app (distinto de la disponibilidad
@@ -485,6 +486,10 @@ class MqttBridge:
         self._disc("button", f"{uid}_clean_all", {
             "name": t(lang, "Limpiar toda la casa"), "unique_id": f"{uid}_clean_all",
             "command_topic": self.t_cmd, "payload_press": "start", "icon": "mdi:home"})
+        if self.due_provider and self._rooms():      # las que llevan varios días sin limpiarse
+            self._disc("button", f"{uid}_clean_due", {
+                "name": t(lang, "Limpiar lo que toca"), "unique_id": f"{uid}_clean_due",
+                "command_topic": self.t_cmd, "payload_press": "clean_due", "icon": "mdi:calendar-check"})
 
         # selectores: potencia / agua / mopa / modo / tipo de base. Las OPCIONES se traducen,
         # pero la clave canónica que entiende conga_core.commands se guarda en _opt_reverse
@@ -584,6 +589,7 @@ class MqttBridge:
                 ("sensor", f"{uid}_bh_drain"), ("sensor", f"{uid}_bh_charge"),
                 ("sensor", f"{uid}_sensor_hours"), ("binary_sensor", f"{uid}_sensor_due"),
                 ("button", f"{uid}_sensor_reset"), ("button", f"{uid}_clean_all"),
+                ("button", f"{uid}_clean_due"),
                 ("sensor", f"{uid}_warning"),
                 ("number", f"{uid}_volume"), ("button", f"{uid}_dust"),
                 ("select", f"{uid}_dust_freq"), ("binary_sensor", f"{uid}_low_water")]
@@ -1040,15 +1046,7 @@ class MqttBridge:
                 return
 
             if topic == f"conga/{node}/room_command":
-                rid = int(payload)
-                if self.pre_clean_resend:
-                    self.pre_clean_resend()
-                self._cmd(cmd.fan(self.prefs["fan"]))
-                self._cmd(cmd.water(self.prefs["water"]))
-                self._cmd(cmd.mop(self.prefs["mop"]))
-                time.sleep(0.3)
-                self._cmd(cmd.clean_rooms([rid], self.prefs["twice"]))
-                self.log(f"[MQTT] limpiar habitación {rid}")
+                self._clean_rooms([int(payload)])
                 return
 
             if topic == f"conga/{node}/plan_run":
@@ -1180,6 +1178,18 @@ class MqttBridge:
         except Exception as e:
             self.log(f"  [MQTT] error procesando {topic}='{payload}': {e}")
 
+    def _clean_rooms(self, rids: list):
+        """Limpia esas habitaciones con los ajustes de los selectores de HA."""
+        if self.pre_clean_resend:
+            self.pre_clean_resend()
+        self._cmd(cmd.fan(self.prefs["fan"]))
+        self._cmd(cmd.water(self.prefs["water"]))
+        self._cmd(cmd.mop(self.prefs["mop"]))
+        time.sleep(0.3)
+        self._cmd(cmd.clean_rooms(rids, self.prefs["twice"]))
+        self.log(f"[MQTT] limpiar {'habitación' if len(rids) == 1 else 'habitaciones'} "
+                 f"{', '.join(map(str, rids))}")
+
     def _vacuum_command(self, c: str):
         state = self.robot.state.state
         if c == "start":
@@ -1199,5 +1209,11 @@ class MqttBridge:
             self._cmd(cmd.start())
         elif c == "locate":
             self._cmd(cmd.locate())
+        elif c == "clean_due":
+            rids = self.due_provider() if self.due_provider else []
+            if rids:
+                self._clean_rooms(rids)
+            else:
+                self.log("[MQTT] limpiar lo que toca: no hay habitaciones pendientes")
         else:
             self.log(f"  [MQTT] comando vacuum no mapeado: {c}")

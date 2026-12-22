@@ -1,16 +1,23 @@
 # Clean Assistant con Docker Compose.
 #   1) cp .env.example .env   # y rellena CONGA_MODE=real + los IDs de tu robot
 #   2) docker compose up -d --build
-#   3) redirige el DNS de tcp-cecotec.3irobotix.net a este host y reinicia el robot
+#   3) redirige a este host el DNS de los dominios de Cecotec (los lista el README) y reinicia el robot
 services:
   clean-assistant:
     build: .
     container_name: clean-assistant
     restart: unless-stopped
     env_file: .env
+    environment:
+      # tu zona horaria: el reloj del robot y los horarios van con ella (se puede poner TZ en el .env)
+      TZ: ${TZ:-Europe/Madrid}
     ports:
       - "8000:8000"   # interfaz web  -> http://este-host:8000
       - "9090:9090"   # servidor del robot (TLS + WebSocket)
+      # lo que el robot busca al arrancar (OTA) y donde sube el historial: sin ellos depende de la nube
+      - "8001:8001"
+      - "8002:8002"
+      - "8006:8006"
       # solo con CONGA_BACKEND=legacy (Conga 3090/3490/4090): comandos, mapa y hora
       - "4010:4010"
       - "4030:4030"

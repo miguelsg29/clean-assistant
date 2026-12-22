@@ -302,6 +302,26 @@ def decode_map(frame: bytes) -> dict:
 # al limpiar, el firmware marca lo ya limpiado de cada habitación como un segmento sin nombre con
 # id + 50 (Dormitorio 10 -> 60, Baño 11 -> 61...): esas celdas siguen siendo de su habitación
 CLEANED_OFFSET = 50
+FIRST_ROOM = 10          # los ids de habitación van de 10 a 59; de 60 en adelante, lo ya limpiado
+
+
+def _placeholder(rid, names: dict) -> bool:
+    """¿Es una habitación de verdad que el robot tiene SIN nombre? Un mapa recién hecho puede traerlas
+    así, y si se descartan el usuario ve las zonas de color pero no puede ni elegirlas ni nombrarlas
+    (#52). Vale si el mapa la declara (campo 12) o si ninguna del mapa tiene nombre."""
+    if names.get(rid) or not FIRST_ROOM <= rid < FIRST_ROOM + CLEANED_OFFSET:
+        return False
+    return rid in names or not any(names.values())
+
+
+def hide_placeholders(m: dict, state) -> dict:
+    """Mientras el robot crea un mapa (o tiene uno temporal sin guardar), sus zonas sin nombre
+    cambian a cada momento: no se ofrecen como habitaciones. En un mapa guardado, sí."""
+    if state.pending_map or state.state == "mapping" or state.work_mode == 45:
+        for r in m["rooms"]:
+            if r.get("placeholder"):
+                r["named"] = r["placeholder"] = False
+    return m
 
 
 def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
@@ -352,7 +372,8 @@ def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
     # centro y caja de cada habitación con nombre contando también su parte ya limpiada; si no, la
     # etiqueta se desplaza (y descentra) a medida que el robot limpia
     acc = dict(rp)
-    for rid in names:
+    for rid in {r for r in names if names[r]} | {r for r in range(FIRST_ROOM, FIRST_ROOM + CLEANED_OFFSET)
+                                                 if _placeholder(r, names)}:
         c = rp.get(rid + CLEANED_OFFSET)
         if c is None or (rid + CLEANED_OFFSET) in names:
             continue
@@ -370,7 +391,9 @@ def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
             "name": names.get(rid) or f"Habitación {rid}",
             # named=False -> segmento temporal que el firmware crea al limpiar (sin
             # nombre en el mapa): se pinta el suelo pero NO se lista como habitación.
-            "named": bool(names.get(rid)),
+            # placeholder=True -> habitación real sin nombre: se lista como «Habitación N».
+            "named": bool(names.get(rid)) or _placeholder(rid, names),
+            "placeholder": _placeholder(rid, names),
             "type": mt[1] if mt else None,        # roomTypeId (categoría)
             # roomMaterialId (tipo de suelo) 1..4; fuera de rango -> None (sin definir)
             "material": (mt[2] if mt and mt[2] in (1, 2, 3, 4) else None),

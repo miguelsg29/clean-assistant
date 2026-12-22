@@ -47,6 +47,7 @@ fi
 export DEFAULT_FAN=$(jq -r '.DEFAULT_FAN // "Normal"' $CONFIG)
 export DEFAULT_WATER=$(jq -r '.DEFAULT_WATER // "Medio"' $CONFIG)
 export DEFAULT_MOP=$(jq -r '.DEFAULT_MOP // "Estándar"' $CONFIG)
+export DEFAULT_MODE=$(jq -r '.DEFAULT_MODE // "Auto"' $CONFIG)
 
 # Datos persistentes en /data (mapa, zonas, horarios, vista, enlace e identidad).
 # Con esto la identidad capturada se recuerda y NO se vuelve a la nube en cada arranque.
@@ -64,4 +65,4 @@ fi
 # El mapa, zonas, horarios y vista se guardan en /data (persistente entre reinicios)
 cd /data
 echo "[INFO] Clean Assistant: web por ingress (:8099), robot en :9090"
-exec python3 -m uvicorn backend.app:app --app-dir /app --host 0.0.0.0 --port 8099
+exec python3 -m uvicorn backend.app:app --app-dir /app --host 0.0.0.0 --port 8099 --no-access-log

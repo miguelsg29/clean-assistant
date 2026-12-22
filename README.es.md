@@ -102,7 +102,10 @@ para desarrollar la interfaz sin un Conga.
 
 ### 🧹 Limpieza y control
 - Iniciar, pausar, reanudar, volver a la base, localizar.
-- Limpiar **habitaciones sueltas** (tócalas en el mapa) o limpieza completa.
+- Limpiar **habitaciones sueltas** (tócalas en el mapa), la casa completa o **una zona que
+  dibujas** en el mapa, solo esa vez (pestaña Zonas; solo Conga).
+- **Limpiar lo que toca**: las habitaciones que llevan N días sin limpiarse (los eliges tú), según
+  el registro de actividad. También como botón en Home Assistant.
 - Ajustes: **succión, agua y mopa**, modo (auto/fregado/bordes/espiral), doble pasada,
   alfombra (carpet turbo), tipo de base, **frecuencia de vaciado** del colector, voz y
   volumen, **no molestar**, y actualizaciones automáticas (OTA).
@@ -152,6 +155,10 @@ para desarrollar la interfaz sin un Conga.
 - **Copia de seguridad**: exporta/importa por un lado la **configuración** (mapas,
   zonas, horarios) y por otro la **identidad del robot** («llave de recuperación») para
   mover o restaurar en otro servidor.
+- **Copias automáticas** de mapas, nombres de habitación, zonas y horarios: una al día y otra antes
+  de lo que pueda perderlos. Se restauran en Ajustes → Copia de seguridad.
+- **Informe de diagnóstico** (Ajustes): versión, modelo, estado y registro sin datos privados, para
+  adjuntarlo a un issue.
 
 ### 📱 Home Assistant y móvil
 - **Puente MQTT** (autodiscovery): dispositivo **Conga** (con tu modelo real: 8090 Ultra,
@@ -286,9 +293,14 @@ docker compose up -d --build
 ```
 
 La web queda en `http://este-host:8000` y los servidores del robot en `:9090` (control)
-y `:8001/:8002/:8006` (OTA/historial). Los certificados, mapas, zonas, horarios,
+y `:8001/:8002/:8006` (OTA/historial). Pon tu zona horaria en `TZ` (`.env`, Europe/Madrid por
+defecto) para que los horarios salten a su hora. Los certificados, mapas, zonas, horarios,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
 (3090 / 3490 / 4090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
+
+**Varios robots:** una instalación por robot, cada una con su `.env`, su carpeta de datos y su
+**`MQTT_NODE`** (su nombre en los topics MQTT, para compartir el broker). Dos robots que usen el puerto
+9090 necesitan dos IP en el equipo, con el DNS de cada robot apuntando a la suya.
 
 **Seguridad:** la interfaz web y la API **no tienen autenticación por defecto**. En la app de Home
 Assistant no hace falta (solo se abren por ingress, con tu sesión de HA); con Docker el puerto 8000
@@ -319,26 +331,35 @@ clean-assistant/
 │   ├── commands.py       # constructores de comandos (set_mode, setOrder6090, …)
 │   ├── state.py          # RobotState desde report_data
 │   ├── map.py            # decodificador de mapa (zlib + Protobuf)
+│   ├── mapimage.py       # mapa como imagen PNG para Home Assistant
 │   ├── robot.py          # RealRobot: servidor TLS+WebSocket de control (9090)
 │   ├── ws.py             # utilidades WebSocket (handshake, frames)
-│   └── config.py         # identidad del robot + JWT sintético
+│   ├── config.py         # identidad del robot + JWT sintético
+│   ├── jsonstore.py      # ficheros de datos: guardado de una vez y recuperación
+│   ├── legacy/           # backend Conga 3090 / 3490 / 4090 (TCP 4010/4030/4050)
+│   ├── robeye/           # backend Rowenta X-plorer Serie 80 (API HTTP local)
+│   └── tuya/             # backend Conga sobre Tuya (protocolo local)
 ├── backend/
 │   ├── app.py            # FastAPI: REST + WebSocket + estáticos + orquestación
+│   ├── robot_context.py  # todo lo que es de un robot
 │   ├── cloud_stub.py     # suplanta OTA (8001) e historial (8002/8006); auto-provisión
-│   ├── maps.py           # gestión de mapas de la casa
-│   ├── zones.py          # zonas (virwall/area) persistentes
-│   ├── schedules.py      # horarios (setOrder6090) persistentes
-│   ├── history.py        # historial de limpiezas
+│   ├── maps.py · zones.py · schedules.py · history.py   # datos persistentes, por mapa
+│   ├── battery.py · sensors.py · due.py                 # salud de la batería, aviso de sensores, lo que toca
+│   ├── backups.py · diag.py · auth.py                   # copias, informe de diagnóstico, contraseña
 │   ├── mqtt_bridge.py    # puente Home Assistant (autodiscovery), opcional
+│   ├── i18n.py           # traducciones de las entidades de Home Assistant
 │   ├── mock.py           # robot simulado
 │   └── static/           # frontend (index.html)
+├── tests/                # pruebas automáticas (python tests/run.py)
+├── tools/                # Wi-Fi para Conga antiguos, sonda TLS
+├── docs/ · blueprints/ · assist/   # guía de Home Assistant, blueprints y frases de voz
 ├── requirements.txt
 ├── Dockerfile            # imagen Docker independiente
 ├── docker-compose.yml    # despliegue con Compose
 ├── repository.yaml       # este repo como repositorio de Apps de HA (add-ons)
 └── clean_assistant/      # app de Home Assistant (add-on/ingress)
-    ├── config.yaml
-    ├── CHANGELOG.md       # novedades de cada versión
+    ├── config.yaml · translations/
+    ├── DOCS.md · CHANGELOG.md
     ├── Dockerfile
     └── run.sh
 ```
@@ -461,7 +482,7 @@ Algunos Conga nuevos (el **8290**, confirmado por un usuario de la comunidad, y 
 **directamente en tu red** con el protocolo local de Tuya (**3.3** y **3.4**, puerto 6668), sin
 nube ni DNS que redirigir. Hecho a partir del esquema y los registros que compartió
 [@ftorrealbaa](https://github.com/ftorrealbaa) ([#8](https://github.com/miguelsg29/clean-assistant/issues/8))
-y probado contra un robot simulado; **falta la primera prueba con un robot real**.
+y **confirmado por esa misma persona en un 8290 real**.
 
 Necesitas el **ID de dispositivo** y la **local key** del robot (una clave de 16 caracteres con
 la que Tuya cifra el tráfico local). Si el robot está emparejado con la app **Smart Life /

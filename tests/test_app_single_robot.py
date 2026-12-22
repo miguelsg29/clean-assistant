@@ -12,7 +12,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-API = """GET /api/battery, GET /api/config/export, GET /api/history, GET /api/identity/export, GET /api/info,
+API = """GET /api/backups, POST /api/backups/restore, GET /api/diagnostics, GET /api/rooms/due,
+POST /api/prefs/due_days, GET /api/battery, GET /api/config/export, GET /api/history, GET /api/identity/export, GET /api/info,
 GET /api/link, GET /api/map, GET /api/maps, GET /api/robot/orders, GET /api/schedules,
 GET /api/schedules/suggested, GET /api/sensors, GET /api/setup, GET /api/state, GET /api/view, GET /api/zones,
 POST /api/command, POST /api/config/import, POST /api/consumable/reset, POST /api/firstrun/ack,

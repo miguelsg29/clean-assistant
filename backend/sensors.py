@@ -6,8 +6,9 @@ modelos): suma el tiempo limpiando/mapeando desde el último "Hecho".
 Se guarda en sensor_care.json.
 """
 from __future__ import annotations
-import json
 import time
+
+from conga_core import jsonstore
 
 LIMIT_H = 35.0
 ACTIVE = ("cleaning", "mapping")
@@ -22,11 +23,7 @@ class SensorCare:
         self.data = {"seconds": 0.0, "reset_ts": None}
         self._last_ts = None
         self._saved_ts = 0.0
-        try:
-            with open(path, encoding="utf-8") as f:
-                self.data.update(json.load(f))
-        except Exception:
-            pass
+        self.data.update(jsonstore.load(path, {}))
 
     def update(self, state, now: float | None = None) -> bool:
         """Nueva muestra del estado. Devuelve True si cambió el resumen (décimas de hora o aviso)."""
@@ -56,8 +53,4 @@ class SensorCare:
 
     def _save(self, now):
         self._saved_ts = now
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f)
-        except Exception:
-            pass
+        jsonstore.save(self.path, self.data)

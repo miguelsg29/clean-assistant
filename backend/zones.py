@@ -11,11 +11,10 @@ Tipos:
   clean2  -> zona de limpieza (set_area,    Type 201, doble pasada)
 """
 from __future__ import annotations
-import json
-import os
 import time
 
 from conga_core import commands as cmd
+from conga_core import jsonstore
 
 # kind -> (grupo, Type del comando)
 KINDS = {
@@ -35,19 +34,11 @@ class ZoneStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.zones = json.load(f).get("zones", [])
-            except Exception:
-                self.zones = []
+        data = jsonstore.load(self.path, {}).get("zones")
+        self.zones = data if isinstance(data, list) else []
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"zones": self.zones}, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"zones": self.zones}, indent=1)
 
     def add(self, kind: str, points, name: str = "", mapid=None) -> dict:
         if kind not in KINDS:

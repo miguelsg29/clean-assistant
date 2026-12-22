@@ -6,6 +6,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from . import jsonstore
+
 # GUID mágico del handshake WebSocket (RFC 6455) que usa el firmware del robot.
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -131,16 +133,8 @@ IDENTITY_PATH = os.path.join(os.environ.get("DATA_DIR", "."), "identity.json")
 
 
 def load_identity(path: str = IDENTITY_PATH) -> dict:
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    return jsonstore.load(path, {})
 
 
 def save_identity(ident: dict, path: str = IDENTITY_PATH):
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ident, f, ensure_ascii=False, indent=1)
-    except Exception:
-        pass
+    jsonstore.save(path, ident, indent=1)

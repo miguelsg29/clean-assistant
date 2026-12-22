@@ -32,7 +32,8 @@ check([os.path.basename(p) for p in (a.firstrun_path, a.view_path, a.prefs_path,
 # valores iniciales: los mismos que tenían las variables globales de app.py
 check(a.new_map == {"pending": False, "moved": False} and a.clean_trigger == {"ts": 0.0, "rooms": []}
       and a.legacy_sched == {"fired": {}, "last": None}
-      and a.ui_prefs == {"map_image_live": False, "map_image_interval": 30, "resend_before_clean": False, "lang": "es"}
+      and a.ui_prefs == {"map_image_live": False, "map_image_interval": 30, "resend_before_clean": False,
+                         "due_days": 3, "lang": "es"}
       and a.session is None and a.last_fault is None and a.last_active_id is None and a.last_disc_sig is None
       and a.mqtt is None and a.room_cache == {} and a.auto_ident == {} and a.loaded_clean_prefs == {},
       "valores iniciales como antes")

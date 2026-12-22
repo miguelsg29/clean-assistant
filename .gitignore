@@ -29,6 +29,13 @@ room_names.json
 prefs.json
 battery_health.json
 sensor_care.json
+oneoff_orders.json
+robeye_*.json
+tuya_link.json
+backups/
+*.json.bak
+*.json.corrupt
+*.json.tmp
 
 # ===== Capturas de pantalla de la app (muestran tu casamapadatos) =====
 Capturasdepantallaclean

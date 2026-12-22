@@ -22,6 +22,8 @@ import json
 
 from .. import commands as cmd
 from .. import map as cmap
+from ..net import KEEPALIVE_IDLE_S, KEEPALIVE_INTERVAL_S, KEEPALIVE_PROBES
+from ..net import enable_keepalive as _enable_keepalive
 from ..state import RobotState, _warn_message, _is_error_fault
 from . import mapdecode
 from . import protobuf as pb
@@ -67,21 +69,6 @@ _SPIRAL_MODES = {20, 23}
 LOCK_EVERY_S = 60                      # la nube real retoma el control (0x1079) cada ~1 min
 # TCP keepalive: un robot que desaparece sin cerrar la conexión (apagado, sin WiFi) deja el recv()
 # bloqueado para siempre; con keepalive el sistema lo detecta en ~60 s y la conexión se cierra
-KEEPALIVE_IDLE_S, KEEPALIVE_INTERVAL_S, KEEPALIVE_PROBES = 30, 10, 3
-
-
-def _enable_keepalive(sock):
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-        # los nombres cambian según el sistema (macOS: TCP_KEEPALIVE en vez de TCP_KEEPIDLE)
-        idle = getattr(socket, "TCP_KEEPIDLE", getattr(socket, "TCP_KEEPALIVE", None))
-        for opt, val in ((idle, KEEPALIVE_IDLE_S),
-                         (getattr(socket, "TCP_KEEPINTVL", None), KEEPALIVE_INTERVAL_S),
-                         (getattr(socket, "TCP_KEEPCNT", None), KEEPALIVE_PROBES)):
-            if opt is not None:
-                sock.setsockopt(socket.IPPROTO_TCP, opt, val)
-    except OSError:
-        pass          # sin keepalive el robot sigue funcionando, solo se tarda más en notar su caída
 
 
 def _zone_points(control: dict) -> list:
@@ -877,7 +864,8 @@ class LegacyRobot:
         if name:
             self.state.map_name = name
         try:
-            self.map = cmap.build_map(self._legacy_info(name), head["size_x"], head["size_y"])
+            self.map = cmap.hide_placeholders(
+                cmap.build_map(self._legacy_info(name), head["size_x"], head["size_y"]), self.state)
         except ValueError as e:
             self.log(f"  [legacy] mapa vacío o incompleto: {e}")
             return

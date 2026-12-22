@@ -4,8 +4,8 @@ Cada entrada resume una sesión de limpieza: tipo (manual/programada), habitacio
 m² limpiados, duración, fecha/hora y día de la semana. Se persiste en history.json.
 """
 from __future__ import annotations
-import json
-import os
+
+from conga_core import jsonstore
 
 
 class HistoryStore:
@@ -16,19 +16,11 @@ class HistoryStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.entries = json.load(f).get("entries", [])
-            except Exception:
-                self.entries = []
+        data = jsonstore.load(self.path, {}).get("entries")
+        self.entries = data if isinstance(data, list) else []
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"entries": self.entries[-self.cap:]}, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"entries": self.entries[-self.cap:]}, indent=1)
 
     def add(self, entry: dict):
         """Añade una entrada. Si ya existe una con el mismo id (p. ej. un informe de la nube

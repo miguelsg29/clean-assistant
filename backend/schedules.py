@@ -5,11 +5,10 @@ rooms:[{room, fan, water, mop, twice}]}. Se persisten en schedules.json y se
 sincronizan con el robot con setOrder6090 (por orderid estable) / deleteOrder6090.
 """
 from __future__ import annotations
-import json
-import os
 import time
 
 from conga_core import commands as cmd
+from conga_core import jsonstore
 
 
 def _slug(name: str) -> str:
@@ -129,19 +128,11 @@ class ScheduleStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.plans = json.load(f).get("plans", [])
-            except Exception:
-                self.plans = []
+        data = jsonstore.load(self.path, {}).get("plans")
+        self.plans = data if isinstance(data, list) else []
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"plans": self.plans}, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"plans": self.plans}, indent=1)
 
     def upsert(self, plan: dict) -> dict:
         if not plan.get("id"):
