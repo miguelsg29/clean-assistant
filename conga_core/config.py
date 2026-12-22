@@ -4,7 +4,7 @@ import base64
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import jsonstore
 
@@ -83,6 +83,12 @@ class RobotConfig:
     cloud_ip: str = "43.158.121.228"          # IP real de tcp-cecotec.3irobotix.net
     cloud_host: str = "tcp-cecotec.3irobotix.net"
     cloud_port: int = 9090
+    # carpeta de los datos de ESTE robot (identity.json, oneoff_orders.json)
+    data_dir: str = field(default_factory=lambda: os.environ.get("DATA_DIR", "."))
+
+    @property
+    def identity_path(self) -> str:
+        return os.path.join(self.data_dir, "identity.json")
 
     @property
     def jwt(self) -> str:
@@ -94,7 +100,9 @@ class RobotConfig:
         return self.did not in (0, 123456)
 
     @classmethod
-    def from_env(cls, path: str = ".env") -> "RobotConfig":
+    def from_env(cls, path: str = ".env", *, data_dir: str | None = None) -> "RobotConfig":
+        """`data_dir`: carpeta de la que sale la identidad guardada (por defecto, DATA_DIR). Lo que esa
+        identidad no traiga se rellena con el entorno, que describe al robot principal."""
         e = load_env(path)
         cfg = cls(
             did=int(e("ROBOT_DID", "123456")),
@@ -112,7 +120,9 @@ class RobotConfig:
             cloud_host=e("CLOUD_HOST", "tcp-cecotec.3irobotix.net"),
             cloud_port=int(e("CLOUD_PORT", "9090")),
         )
-        cfg.apply_identity(load_identity())   # identidad capturada de la nube (si existe) manda
+        if data_dir is not None:
+            cfg.data_dir = data_dir
+        cfg.apply_identity(load_identity(cfg.identity_path))   # identidad capturada de la nube (si existe) manda
         return cfg
 
     def apply_identity(self, ident: dict):

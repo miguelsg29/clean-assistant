@@ -8,7 +8,9 @@ tendrá su contexto, con sus datos y su puente MQTT.
 """
 from __future__ import annotations
 
+import asyncio
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -19,6 +21,7 @@ from backend.maps import MapStore
 from backend.schedules import ScheduleStore
 from backend.sensors import SensorCare
 from backend.zones import ZoneStore
+from conga_core.config import real_sn
 
 
 def _default_ui_prefs() -> dict:
@@ -29,6 +32,16 @@ def _default_ui_prefs() -> dict:
     # /api/prefs/lang cuando el usuario lo cambia ahí.
     return {"map_image_live": False, "map_image_interval": 30,
             "resend_before_clean": False, "due_days": DAYS_DEFAULT, "lang": "es"}
+
+
+def robot_data_dir(base: str, sn) -> str:
+    """Carpeta de un robot que no es el principal: <base>/robots/<SN>. El principal sigue en `base`.
+    Va por SN porque es lo que se suele saber de un robot desde su primer login; el DID puede llegar después.
+    Solo calcula la ruta. El SN lo dice el propio robot, así que se rechaza lo que no pueda ser uno."""
+    sn = real_sn(sn)
+    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z_-]{3,63}", sn):
+        raise ValueError("SN no válido para una carpeta de datos")
+    return os.path.join(base, "robots", sn)
 
 
 @dataclass(eq=False)
@@ -45,6 +58,9 @@ class RobotContext:
     sensor_care: SensorCare = field(init=False)       # aviso de limpiar sensores cada 35 h de trabajo
     # puente MQTT (MqttBridge): lo crea app.py después de cargar las preferencias
     mqtt: Any = None
+    # copias automáticas (Backups): las crea app.py, con la exportación de este robot
+    backups: Any = None
+    last_backup_check: float = 0.0       # última vez que se miró si tocaba la copia diaria
 
     # seguimiento de un mapeo nuevo en curso: al volver a la base tras mapear -> setSaveMap
     new_map: dict = field(default_factory=lambda: {"pending": False, "moved": False})
@@ -58,6 +74,7 @@ class RobotContext:
 
     # limpieza de una zona dibujada en curso: al volver a la base se reenvían las zonas guardadas
     zone_clean: Optional[dict] = None
+    zone_busy: asyncio.Lock = field(default_factory=asyncio.Lock)   # preparando una zona: solo una a la vez
 
     first_run: dict = field(default_factory=dict)       # primer arranque: lo resuelve app.py al importar
     view_settings: dict = field(default_factory=dict)   # orientación del mapa (view.json): la carga app.py
@@ -81,6 +98,10 @@ class RobotContext:
         return os.path.join(self.data_dir, name)
 
     # ficheros propios de app.py (los almacenes ya llevan el suyo)
+    @property
+    def identity_path(self) -> str:
+        return self.data("identity.json")
+
     @property
     def firstrun_path(self) -> str:
         return self.data("firstrun.json")

@@ -18,6 +18,7 @@ import sys
 import time
 import traceback
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -141,7 +142,7 @@ if MODE == "real":
         robot = LegacyRobot(RobotConfig.from_env())
     else:
         from conga_core.robot import RealRobot
-        robot = RealRobot(RobotConfig.from_env())
+        robot = RealRobot(RobotConfig.from_env(data_dir=DATA_DIR))
 else:
     robot = MockRobot()
 
@@ -703,7 +704,6 @@ def _clean_zone_control(p: dict) -> dict:
 AREA_WAIT_S = 6.0       # lo que se espera cada respuesta del robot al preparar una zona
 AREA_SETTLE_S = 4.0     # pausa entre la zona y el arranque (la app oficial tarda unos 7 s)
 AREA_TRIES = 2          # arranques que se piden, uno cada AREA_WAIT_S, por cada forma de prepararla
-_zone_busy = asyncio.Lock()
 
 
 async def _until(cond, seconds: float) -> bool:
@@ -727,7 +727,7 @@ async def _start_zone(control: dict) -> dict:
     mid = control["map_head_id"]
     wm = lambda: r.state.work_mode
     acked = lambda ts: getattr(r, "acks", {}).get("set_area", (0, 0))[0] >= ts
-    async with _zone_busy:
+    async with ctx.zone_busy:
         error = "el robot no ha aceptado la zona"
         for way in ("como la app", "desde Auto"):
             if way == "como la app":
@@ -783,7 +783,7 @@ async def _start_points(control: dict) -> dict:
     arranca (7). Se comprueba que arranca; si no, se avisa."""
     r = ctx.robot
     wm = lambda: r.state.work_mode
-    async with _zone_busy:
+    async with ctx.zone_busy:
         for _ in range(AREA_TRIES):
             r.command(cmd.get_map(control["mapid"], cmd.MAP_MASK_POINT))
             if not await _until(lambda: wm() == cmd.WORKMODE_POINT, AREA_WAIT_S):
@@ -1243,7 +1243,7 @@ async def lifespan(app: FastAPI):
             ctx.robot.map = cached
     def on_provision():
         # primer arranque: captura la identidad del robot de la nube y pasa a local
-        save_identity(ctx.robot.captured)
+        save_identity(ctx.robot.captured, ctx.identity_path)
         ctx.robot.cfg.apply_identity(ctx.robot.captured)
         print(f"[provision] identidad guardada {ctx.robot.captured}; cambiando a modo local")
         ctx.robot.set_link("local")
@@ -1268,7 +1268,7 @@ async def lifespan(app: FastAPI):
                 ctx.auto_ident["mac"] = mac
         ctx.auto_ident.setdefault("factory_id", "1003")            # estándar Cecotec
         ctx.auto_ident.setdefault("userid", int(ctx.auto_ident["did"]))  # el robot no lo manda: se acuña
-        save_identity(ctx.auto_ident)
+        save_identity(ctx.auto_ident, ctx.identity_path)
         ctx.robot.cfg.apply_identity(ctx.auto_ident)
         print("[provision-local] identidad aprendida del propio robot (sin nube); paso a local")
         ctx.robot.set_link("local")
@@ -1518,11 +1518,11 @@ async def post_command(payload: dict):
     except (KeyError, ValueError, TypeError) as e:
         return {"ok": False, "error": str(e)}
     if action == "pending_map" and payload.get("save"):
-        backups.make("mapa")                 # el mapa nuevo pasa a ser el activo: copia de lo que había
+        ctx.backups.make("mapa")             # el mapa nuevo pasa a ser el activo: copia de lo que había
     if action in ("start", "clean_rooms", "clean_all", "clean_zone", "clean_points"):
         _resend_zones_and_prefs()
     if action in ("clean_zone", "clean_points") and not LEGACY:
-        if _zone_busy.locked() or ctx.robot.state.state not in ("docked", "idle"):
+        if ctx.zone_busy.locked() or ctx.robot.state.state not in ("docked", "idle"):
             return {"ok": False, "error": "el robot está ocupado"}
         result = await (_start_zone if action == "clean_zone" else _start_points)(control)
     else:
@@ -1902,7 +1902,7 @@ async def maps_create(payload: dict):
     if ROBEYE:
         wipe = False                        # el mapa nuevo se añade; los del robot no se tocan
     if wipe:
-        backups.make("borrar")
+        ctx.backups.make("borrar")
         ids = _robot_known_map_ids()
         for mid in ids:
             try:
@@ -1942,7 +1942,7 @@ async def maps_delete(payload: dict):
       borrar el activo; se quedaría sin mapa), lo borra y activa el otro cargando sus datos.
     - Si es el ÚLTIMO mapa: se borra y el robot queda sin mapa (empezar de nuevo)."""
     mid = int(payload["id"])
-    backups.make("borrar")
+    ctx.backups.make("borrar")
     active = getattr(ctx.robot.state, "map_head_id", None)
     others = [m["id"] for m in ctx.house_maps.maps if m["id"] != mid]
     target = others[0] if others else None
@@ -1983,7 +1983,7 @@ async def maps_delete(payload: dict):
 async def maps_wipe(payload: dict = None):
     """Borra TODOS los mapas del robot y de Clean Assistant (empezar de cero / limpiar
     fantasmas al cambiar de servidor). El robot queda sin mapa; luego se crea uno nuevo."""
-    backups.make("borrar")
+    ctx.backups.make("borrar")
     ids = _robot_known_map_ids()
     for mid in ids:
         try:
@@ -2254,9 +2254,13 @@ def config_export():
     de cada mapa: nombre, tipo de estancia y tipo de suelo), zonas (prohibidas, sin fregona
     y de limpieza), horarios y orientación de la vista. Las habitaciones se guardan también
     aquí (además de en el robot) por si quieres pasarlas a otro robot o el robot las pierde."""
+    return _config_export(ctx)
+
+
+def _config_export(c: RobotContext) -> dict:
     return {"clean_assistant_export": 1, "version": app.version, "exported_at": int(time.time()),
-            "maps": ctx.house_maps.maps, "deleted": list(ctx.house_maps.deleted),
-            "zones": ctx.zones.zones, "schedules": ctx.schedules.plans, "view": ctx.view_settings}
+            "maps": c.house_maps.maps, "deleted": list(c.house_maps.deleted),
+            "zones": c.zones.zones, "schedules": c.schedules.plans, "view": c.view_settings}
 
 
 @app.post("/api/config/import")
@@ -2265,7 +2269,7 @@ async def config_import(payload: dict):
     las zonas y horarios del mapa activo por si el robot (o este servidor) no los tenía."""
     if not payload.get("clean_assistant_export"):
         return {"ok": False, "error": "Archivo no válido (no es una exportación de Clean Assistant)."}
-    backups.make("importar")
+    ctx.backups.make("importar")
     if isinstance(payload.get("maps"), list):
         ctx.house_maps.maps = payload["maps"]
         ctx.house_maps.deleted = set(payload.get("deleted", []) or [])
@@ -2310,27 +2314,27 @@ async def config_import(payload: dict):
 
 
 # ---- copias automáticas (backend/backups.py) ----
-backups = Backups(ctx.data("backups"), config_export)
-_backup_check = {"ts": 0.0}
+ctx.backups = Backups(ctx.data("backups"), partial(_config_export, ctx))
+backups = ctx.backups       # el mismo objeto, por compatibilidad con quien use app.backups
 
 
 def _backup_step():
     """Copia diaria: se mira una vez por hora."""
-    if time.time() - _backup_check["ts"] >= 3600:
-        _backup_check["ts"] = time.time()
-        if backups.daily():
+    if time.time() - ctx.last_backup_check >= 3600:
+        ctx.last_backup_check = time.time()
+        if ctx.backups.daily():
             print("[copias] copia diaria de mapas, zonas y horarios hecha")
 
 
 @app.get("/api/backups")
 def get_backups():
-    return {"backups": backups.list()}
+    return {"backups": ctx.backups.list()}
 
 
 @app.post("/api/backups/restore")
 async def restore_backup(payload: dict):
     """Restaura una copia automática (igual que importar un archivo exportado)."""
-    data = backups.read(payload.get("name"))
+    data = ctx.backups.read(payload.get("name"))
     if data is None:
         return {"ok": False, "error": "copia no encontrada"}
     return await config_import(data)
@@ -2440,7 +2444,7 @@ async def identity_import(payload: dict):
             ident[k] = str(payload[k])
     if not ident.get("did") or not ident.get("userid"):
         return {"ok": False, "error": "La identidad no trae DID/userid válidos."}
-    save_identity(ident)
+    save_identity(ident, ctx.identity_path)
     ctx.robot.cfg.apply_identity(ident)
     try:
         ctx.robot.reconnect()      # el robot vuelve a hacer login con la identidad restaurada
