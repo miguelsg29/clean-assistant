@@ -6,8 +6,8 @@ Clean Assistant los RECUERDA aquí (maps.json) para poder listarlos y cambiar en
 que ya haya visto (selectMapPlan). `alias` = nombre personalizado en Clean Assistant.
 """
 from __future__ import annotations
-import json
-import os
+
+from conga_core import jsonstore
 
 
 class MapStore:
@@ -18,23 +18,12 @@ class MapStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    data = json.load(f)
-                self.maps = data.get("maps", [])
-                self.deleted = set(data.get("deleted", []))
-            except Exception:
-                self.maps = []
-                self.deleted = set()
+        data = jsonstore.load(self.path, {})
+        self.maps = data.get("maps") or []
+        self.deleted = set(data.get("deleted") or [])
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"maps": self.maps, "deleted": list(self.deleted)},
-                          f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"maps": self.maps, "deleted": list(self.deleted)}, indent=1)
 
     def record(self, house: dict) -> bool:
         """Registra la casa actual y sus mapas (campo 17 del mapa). True si cambió algo."""

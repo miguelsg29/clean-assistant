@@ -12,9 +12,10 @@
 Se guarda en battery_health.json (no se borra al vaciar el historial).
 """
 from __future__ import annotations
-import json
 import statistics
 import time
+
+from conga_core import jsonstore
 
 KEEP = 200              # registros de limpiezas/cargas guardados
 MIN_CLEANS = 10         # limpiezas válidas para estimar la salud
@@ -31,11 +32,7 @@ class BatteryHealth:
         self._clean = None         # limpieza en curso
         self._charge = None        # carga en curso
         self._dirty_ts = 0.0
-        try:
-            with open(path, encoding="utf-8") as f:
-                self.data.update(json.load(f))
-        except Exception:
-            pass
+        self.data.update(jsonstore.load(path, {}))
 
     # ---------------- muestras ----------------
     def update(self, state, now: float | None = None) -> bool:
@@ -127,11 +124,7 @@ class BatteryHealth:
 
     def _save(self):
         self._dirty_ts = 0.0
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f)
-        except Exception:
-            pass
+        jsonstore.save(self.path, self.data)
 
     # ---------------- resumen ----------------
     def summary(self) -> dict:

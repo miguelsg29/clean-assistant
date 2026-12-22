@@ -28,3 +28,37 @@ jobs:
 
       - name: Pruebas
         run: python tests/run.py
+
+  # Las dos imágenes se construyen y arrancan: aquí se ve si una dependencia o la base (Alpine,
+  # Debian) dejan de encajar, antes de publicar una versión.
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: docker
+            context: .
+            args: ""
+            run: "-e CONGA_MODE=mock -p 8000:8000"
+          - name: add-on
+            context: clean_assistant
+            args: "--build-arg APP_REF=${{ github.sha }}"
+            run: "-v /tmp/data:/data -p 8000:8099"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Construir (${{ matrix.name }})
+        run: docker build -t prueba ${{ matrix.args }} ${{ matrix.context }}
+
+      - name: Arrancar y consultar la API
+        run: |
+          mkdir -p /tmp/data && echo '{}' > /tmp/data/options.json
+          docker run -d --name prueba ${{ matrix.run }} prueba
+          for i in $(seq 30); do
+            curl -fsS http://localhost:8000/api/info && exit 0
+            sleep 1
+          done
+          docker logs prueba
+          exit 1

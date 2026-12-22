@@ -10,10 +10,13 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import math
 import os
+import platform
 import socket
 import sys
 import time
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -21,11 +24,15 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
 from conga_core import commands as cmd
+from conga_core import jsonstore
 from conga_core import map as cmap
 from conga_core.config import load_env, save_identity
 from backend.mock import MockRobot
 from backend.schedules import suggested_plans, plan_from_order, run_controls, app_order_name
 from backend.mqtt_bridge import MqttBridge
+from backend import diag
+from backend.backups import Backups
+from backend.due import clamp_days, due_rooms, entry_ts as _entry_ts
 from backend.robot_context import RobotContext
 from backend.cloud_stub import LocalCloud
 from backend.i18n import VALID_LANGS, t
@@ -37,15 +44,19 @@ env = load_env()
 class _Timestamped:
     """Antepone fecha y hora a cada línea del log (petición de @zjuanma, #15)."""
     def __init__(self, stream):
-        self._s, self._bol = stream, True
+        self._s, self._bol, self._line = stream, True, ""
 
     def write(self, text):
         out = []
         for part in text.splitlines(keepends=True):
             if self._bol:
                 out.append(time.strftime("%Y-%m-%d %H:%M:%S "))
+                self._line = out[-1]
             out.append(part)
+            self._line += part
             self._bol = part.endswith("\n")
+            if self._bol:                      # línea completa: también al informe de diagnóstico
+                diag.log_lines.append(self._line.rstrip("\n")[:1000])
         return self._s.write("".join(out))
 
     def __getattr__(self, name):
@@ -159,11 +170,7 @@ def _is_fresh_install() -> bool:
 # done: ya resuelto; apply: aplicar los defaults al conectar; notice: avisar en la interfaz.
 # Se decide al importar (más abajo) y los defaults se aplican al conectar el robot.
 ctx.first_run = {"done": os.path.exists(ctx.firstrun_path), "apply": False, "notice": False}
-try:
-    with open(ctx.firstrun_path, encoding="utf-8") as _f:
-        ctx.first_run["notice"] = bool(json.load(_f).get("notice"))
-except Exception:
-    pass
+ctx.first_run["notice"] = bool(jsonstore.load(ctx.firstrun_path, {}).get("notice"))
 
 
 def _mark_first_run_done(notice: bool = False):
@@ -171,11 +178,7 @@ def _mark_first_run_done(notice: bool = False):
     ctx.first_run["done"] = True
     ctx.first_run["apply"] = False
     ctx.first_run["notice"] = notice
-    try:
-        with open(ctx.firstrun_path, "w", encoding="utf-8") as f:
-            json.dump({"done": True, "ts": time.time(), "notice": notice}, f)
-    except Exception:
-        pass
+    jsonstore.save(ctx.firstrun_path, {"done": True, "ts": time.time(), "notice": notice})
 
 
 def _apply_first_run_defaults():
@@ -216,8 +219,7 @@ if not ctx.first_run["done"]:
 
 def _load_view() -> dict:
     try:
-        with open(ctx.view_path, encoding="utf-8") as f:
-            v = json.load(f)
+        v = jsonstore.load(ctx.view_path)
         return {"rot": int(v.get("rot", 0)) % 4, "flip": 1 if v.get("flip") else 0}
     except Exception:
         # por defecto (instalación nueva) con espejo: el mapa del Conga sale invertido
@@ -230,11 +232,7 @@ ctx.view_settings = _load_view()
 
 
 def _save_view():
-    try:
-        with open(ctx.view_path, "w", encoding="utf-8") as f:
-            json.dump(ctx.view_settings, f)
-    except Exception:
-        pass
+    jsonstore.save(ctx.view_path, ctx.view_settings)
 
 
 # Preferencias locales que el robot NO reenvía en report_data y que además no siempre responde
@@ -266,10 +264,8 @@ _CLEAN_PREF_KEYS = ("fan", "water", "mop", "mode", "twice", "turbo_carpet")
 
 
 def _load_prefs():
-    try:
-        with open(ctx.prefs_path, encoding="utf-8") as f:
-            p = json.load(f)
-    except Exception:
+    p = jsonstore.load(ctx.prefs_path)
+    if not p:
         return
     cf = p.get("collect_freq")
     if cf is not None:
@@ -288,6 +284,7 @@ def _load_prefs():
     ctx.ui_prefs["map_image_live"] = bool(p.get("map_image_live", False))
     ctx.ui_prefs["map_image_interval"] = _clamp_map_interval(p.get("map_image_interval", 30))
     ctx.ui_prefs["resend_before_clean"] = bool(p.get("resend_before_clean", False))
+    ctx.ui_prefs["due_days"] = clamp_days(p.get("due_days"))
     ctx.ui_prefs["lang"] = p.get("lang") if p.get("lang") in VALID_LANGS else "es"
     cp = p.get("clean_prefs")
     if isinstance(cp, dict):
@@ -297,18 +294,16 @@ def _load_prefs():
 
 
 def _save_prefs():
-    try:
-        with open(ctx.prefs_path, "w", encoding="utf-8") as f:
-            json.dump({"collect_freq": ctx.robot.state.collect_freq,
-                       "base_type": ctx.robot.state.base_type,
-                       "ota": getattr(ctx.robot, "ota_enforce", 0),
-                       "map_image_live": ctx.ui_prefs["map_image_live"],
-                       "map_image_interval": ctx.ui_prefs["map_image_interval"],
-                       "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
-                       "lang": ctx.ui_prefs["lang"],
-                       "clean_prefs": {k: ctx.mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}}, f)
-    except Exception:
-        pass
+    jsonstore.save(ctx.prefs_path, {
+        "collect_freq": ctx.robot.state.collect_freq,
+        "base_type": ctx.robot.state.base_type,
+        "ota": getattr(ctx.robot, "ota_enforce", 0),
+        "map_image_live": ctx.ui_prefs["map_image_live"],
+        "map_image_interval": ctx.ui_prefs["map_image_interval"],
+        "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
+        "due_days": ctx.ui_prefs["due_days"],
+        "lang": ctx.ui_prefs["lang"],
+        "clean_prefs": {k: ctx.mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}})
 
 
 # Actualizaciones automáticas (OTA) OFF por defecto: el robot las reactiva al reconectar, así que
@@ -327,19 +322,11 @@ def _save_map():
     m = getattr(ctx.robot, "map", None)
     if not m:
         return
-    try:
-        with open(ctx.map_cache_path, "w", encoding="utf-8") as f:
-            json.dump(m, f)
-    except Exception:
-        pass
+    jsonstore.save(ctx.map_cache_path, m)
 
 
 def _load_map():
-    try:
-        with open(ctx.map_cache_path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return None
+    return jsonstore.load(ctx.map_cache_path)
 
 
 def _view_map():
@@ -361,19 +348,14 @@ def _view_map():
 
 
 def _load_link():
-    try:
-        with open(ctx.link_path, encoding="utf-8") as f:
-            return "cloud" if json.load(f).get("mode") == "cloud" else "local"
-    except Exception:
+    d = jsonstore.load(ctx.link_path)
+    if d is None:
         return None
+    return "cloud" if d.get("mode") == "cloud" else "local"
 
 
 def _save_link(mode: str):
-    try:
-        with open(ctx.link_path, "w", encoding="utf-8") as f:
-            json.dump({"mode": mode}, f)
-    except Exception:
-        pass
+    jsonstore.save(ctx.link_path, {"mode": mode})
 
 
 def _map_head_id() -> int:
@@ -392,21 +374,11 @@ def _active_map():
 
 
 def _load_room_names():
-    try:
-        with open(ctx.room_names_path, encoding="utf-8") as f:
-            d = json.load(f)
-            if isinstance(d, dict):
-                ctx.room_cache = d
-    except Exception:
-        pass
+    ctx.room_cache = jsonstore.load(ctx.room_names_path, {})
 
 
 def _save_room_names():
-    try:
-        with open(ctx.room_names_path, "w", encoding="utf-8") as f:
-            json.dump(ctx.room_cache, f, ensure_ascii=False)
-    except Exception:
-        pass
+    jsonstore.save(ctx.room_names_path, ctx.room_cache)
 
 
 def _remember_rooms():
@@ -416,7 +388,8 @@ def _remember_rooms():
     if not m or not m.get("rooms") or not mid:
         return
     names = {str(r["id"]): r["name"] for r in m["rooms"]
-             if r.get("named", True) and r.get("id") is not None and r.get("name")}
+             if r.get("named", True) and not r.get("placeholder")
+             and r.get("id") is not None and r.get("name")}
     cur = dict(ctx.room_cache.get(str(mid)) or {})
     merged = {**cur, **names}
     if names and merged != cur:
@@ -492,7 +465,9 @@ def _track_session():
                            "map_id": s.map_head_id, "last_active": ts,
                            # habitaciones pedidas justo antes (por si el robot no informa cuál
                            # limpia: 3890 Ultra, #30)
-                           "planned": list(pids) if ts - pts < 120 else []}
+                           "planned": list(pids) if ts - pts < 120 else [],
+                           # zona dibujada en el mapa: no cuenta como limpiar la habitación
+                           "zone": bool(ctx.zone_clean and ts - ctx.zone_clean["ts"] < 120)}
         ss = ctx.session
         ss["last_active"] = time.time()
         if s.cleaning_room and int(s.cleaning_room) not in ss["rooms"]:
@@ -533,6 +508,8 @@ def _finish_session(ss):
              "rooms": [names.get(r) or f"Hab {r}" for r in rooms],
              "room_ids": rooms, "area": round(ss["area"] or 0, 2), "duration": dur,
              "map_id": mid, "map_name": map_name}
+    if ss.get("zone"):
+        entry["zone"] = True
     # si un informe de la nube ya había registrado esta limpieza (entrada más pobre, sin
     # habitaciones), lo quitamos: esta entrada local es más completa y la sustituye.
     dupes = [e for e in ctx.history.entries if e.get("kind") == "clean"
@@ -567,13 +544,6 @@ def _track_faults():
              "date": dt.strftime("%d/%m/%Y"), "time_hm": dt.strftime("%H:%M"),
              "day": days[dt.weekday()]}
     return ctx.history.add(entry)
-
-
-def _entry_ts(e: dict) -> float:
-    """Epoch (s) de inicio de una entrada del historial, sacado de su id: las entradas
-    LOCALES usan id = start*1000 (milisegundos); las de la NUBE usan id = beginTime (s)."""
-    i = e.get("id") or 0
-    return i / 1000.0 if i > 1e11 else float(i)
 
 
 # ventana para considerar que dos entradas son la MISMA limpieza (el robot no solapa
@@ -637,6 +607,41 @@ def _state_dict():
 # _supervisor_post, definida más adelante en este archivo).
 
 
+def _due_rooms() -> list:
+    """Habitaciones del mapa activo que llevan ui_prefs["due_days"] días o más sin limpiarse."""
+    m = getattr(ctx.robot, "map", None)
+    if not m or not m.get("rooms"):
+        return []
+    return due_rooms(_rooms_meta(), ctx.history.entries, _active_map(), ctx.ui_prefs["due_days"])
+
+
+ctx.mqtt.due_provider = lambda: [r["id"] for r in _due_rooms()]      # botón «Limpiar lo que toca» en HA
+
+
+def _has_clean_zones() -> bool:
+    return any(ctx.zones.group_of(z["kind"]) == "cleaning" for z in ctx.zones.for_map(_active_map()))
+
+
+ZONE_START_S = 300      # si la limpieza de una zona no arranca en este tiempo, se da por no hecha
+
+
+def _restore_areas_step():
+    """Al acabar de limpiar una zona dibujada, reenvía las zonas de limpieza guardadas: el robot tiene
+    una sola lista y la zona de esa limpieza puede haberlas sustituido."""
+    z = ctx.zone_clean
+    if not z:
+        return
+    s = ctx.robot.state.state
+    if s in ("cleaning", "paused", "returning"):
+        z["started"] = True
+        return
+    if s == "docked" and (z["started"] or time.time() - z["ts"] > ZONE_START_S):
+        ctx.zone_clean = None
+        if not LEGACY and _has_clean_zones():
+            _send_zone_group("cleaning")
+            print("[zonas] zonas de limpieza guardadas reenviadas tras limpiar una zona suelta")
+
+
 def _send_zone_group(group: str):
     """Reenvía al robot la lista COMPLETA del grupo (set_virwall o set_area)."""
     return ctx.robot.command(ctx.zones.build_command(group, _map_head_id()))
@@ -671,6 +676,20 @@ def _resend_zones_and_prefs():
 ctx.mqtt.pre_clean_resend = _resend_zones_and_prefs        # reenvío opcional de zonas/ajustes (resend_before_clean)
 
 
+def _clean_zone_control(p: dict) -> dict:
+    """Limpiar AHORA una zona dibujada en el mapa (puntos en metros), sin guardarla."""
+    if LOCAL_API:
+        raise ValueError("este robot no admite limpiar una zona dibujada")
+    pts = [(float(x), float(y)) for x, y in p["points"]]
+    if not 3 <= len(pts) <= 12 or not all(math.isfinite(v) for pt in pts for v in pt):
+        raise ValueError("zona no válida")
+    if not _active_map():
+        raise ValueError("el robot no tiene un mapa guardado")
+    zone = {"points": pts, "type": cmd.AREA_TWICE if p.get("twice") else cmd.AREA_ONE,
+            "name": "Zona", "id": int(time.time()) % 2_000_000_000}
+    return cmd.set_area([zone], _map_head_id(), top_area_type=3)
+
+
 # ------- acción de la interfaz -> objeto `control` del robot -------
 def build(action: str, p: dict):
     if action == "start":        return cmd.start()
@@ -682,6 +701,7 @@ def build(action: str, p: dict):
     if action == "direct":       return cmd.direct(p["direction"], p.get("angle", 0))
     if action == "clean_rooms":  return cmd.clean_rooms(p["rooms"], p.get("twice", False))
     if action == "clean_all":    return cmd.start()
+    if action == "clean_zone":   return _clean_zone_control(p)
     if action == "mode":         return cmd.select_mode(p["value"])
     if action == "fan":          return cmd.fan(p["value"])
     if action == "water":        return cmd.water(p["value"])
@@ -863,16 +883,27 @@ def _activate_local(mid):
     except Exception:
         pass
 
-    async def _fetch_full_map():
-        await asyncio.sleep(1.5)             # deja que el robot cargue el nuevo mapa
+    _request_map(1.5, mid)                       # deja que el robot cargue el nuevo mapa
+
+
+_tasks: set = set()      # referencia a las tareas sueltas, para que no las recoja el recolector
+
+
+def _request_map(delay: float, mid=None):
+    """Pide al robot su mapa COMPLETO dentro de `delay` segundos (mid: el activo entonces)."""
+    async def fetch():
+        await asyncio.sleep(delay)
         try:
-            uid = ctx.robot.cfg.userid
-            ctx.robot.command(cmd.lock_device(uid))
+            ctx.robot.command(cmd.lock_device(ctx.robot.cfg.userid))
             ctx.robot.command(cmd.get_map())
-            ctx.robot.command(cmd.get_map_all(mid))
+            head = mid or _active_map()
+            if head:
+                ctx.robot.command(cmd.get_map_all(head))
         except Exception:
             pass
-    asyncio.create_task(_fetch_full_map())
+    task = asyncio.create_task(fetch())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
 
 async def broadcast_maps():
@@ -893,16 +924,41 @@ async def broadcast_link():
             clients.discard(ws)
 
 
+LOOP_S = 2
+_loop_errors: dict = {}      # paso -> último error registrado (para no repetirlo cada 2 s)
+
+
+async def _step(name: str, fn):
+    """Un paso del bucle. Si falla se registra y el bucle sigue: antes, un solo error lo paraba para
+    siempre y dejaban de lanzarse los horarios hasta reiniciar Clean Assistant."""
+    try:
+        r = fn()
+        if asyncio.iscoroutine(r):
+            await r
+        _loop_errors.pop(name, None)
+    except Exception as e:
+        if _loop_errors.get(name) != repr(e):
+            _loop_errors[name] = repr(e)
+            print(f"[bucle] error en «{name}» (sigo): {e!r}")
+            print("".join(traceback.format_exception(e)[-4:]).rstrip())
+
+
+def _sensor_step():
+    if ctx.sensor_care.update(ctx.robot.state):      # horas de trabajo para el aviso de sensores
+        ctx.mqtt.publish_sensors()
+
+
 async def _loop():
     while True:
-        await asyncio.sleep(2)
-        ctx.robot.tick()
-        await broadcast()
-        ctx.mqtt.publish_state()
-        if ctx.sensor_care.update(ctx.robot.state):   # horas de trabajo para el aviso de sensores
-            ctx.mqtt.publish_sensors()
+        await asyncio.sleep(LOOP_S)
+        await _step("robot", lambda: ctx.robot.tick())
+        await _step("interfaz", broadcast)
+        await _step("mqtt", lambda: ctx.mqtt.publish_state())
+        await _step("sensores", _sensor_step)
         if CA_SCHEDULES:
-            await _run_due_schedules_legacy()
+            await _step("horarios", _run_due_schedules_legacy)
+        await _step("copias", _backup_step)
+        await _step("zonas", _restore_areas_step)
 
 
 async def _run_due_schedules_legacy():
@@ -1047,7 +1103,8 @@ async def lifespan(app: FastAPI):
         if _aid and _m.get("rooms"):
             _rooms = [{"id": r["id"], "name": r.get("name"), "type": r.get("type"),
                        "material": r.get("material")}
-                      for r in _m["rooms"] if r.get("named", True) and r.get("id") is not None]
+                      for r in _m["rooms"] if r.get("named", True) and r.get("id") is not None
+                      and not r.get("placeholder")]    # sin nombre: no pisan los que se conocían
             if _rooms and ctx.house_maps.set_rooms(_aid, _rooms):
                 _chg = True
         # reenvía SOLO si cambió el mapa activo o la lista (evita parpadeo del "Activo")
@@ -1156,14 +1213,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[cloud-local] no se pudo arrancar: {e}")
     ctx.mqtt.start()
-    print(f"[Clean Assistant] modo={MODE} backend={BACKEND_NAME}")
+    print(f"[Clean Assistant] v{app.version} modo={MODE} backend={BACKEND_NAME} "
+          f"(hora local UTC{datetime.datetime.now().astimezone().strftime('%z')})")
     task = asyncio.create_task(_loop())
     yield
     task.cancel()
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.38.4", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.0", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -1192,6 +1250,7 @@ def get_info():
             "map_image_live": ctx.mqtt.map_image_live,
             "map_image_interval": ctx.mqtt.map_image_live_s,
             "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
+            "due_days": ctx.ui_prefs["due_days"],
             "lang": ctx.ui_prefs["lang"]}
 
 
@@ -1338,11 +1397,19 @@ def get_map():
 @app.post("/api/command")
 async def post_command(payload: dict):
     action = payload.get("action")
+    if action == "clean_due":                # las habitaciones que tocan, como limpieza normal
+        rooms = [r["id"] for r in _due_rooms()]
+        if not rooms:
+            return {"ok": False, "error": "no hay habitaciones pendientes", "none_due": True}
+        action = "clean_rooms"
+        payload = {"action": action, "rooms": rooms, "twice": bool(ctx.mqtt.prefs.get("twice"))}
     try:
         control = build(action, payload)
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, TypeError) as e:
         return {"ok": False, "error": str(e)}
-    if action in ("start", "clean_rooms", "clean_all"):
+    if action == "pending_map" and payload.get("save"):
+        backups.make("mapa")                 # el mapa nuevo pasa a ser el activo: copia de lo que había
+    if action in ("start", "clean_rooms", "clean_all", "clean_zone"):
         _resend_zones_and_prefs()
     result = ctx.robot.command(control)
     if isinstance(result, dict) and result.get("unsupported"):
@@ -1350,9 +1417,12 @@ async def post_command(payload: dict):
         # estado local ni en lo publicado en HA), para que la interfaz no muestre un valor que
         # el robot nunca recibió
         return {"ok": False, "error": result.get("error"), "sent": control}
-    if action in ("start", "clean_rooms", "clean_all"):   # limpieza lanzada desde CA -> "manual"
+    if action in ("start", "clean_rooms", "clean_all", "clean_zone"):   # lanzada desde CA -> "manual"
         ctx.clean_trigger["ts"] = time.time()
         ctx.clean_trigger["rooms"] = payload.get("rooms", [])
+        ctx.zone_clean = {"ts": time.time(), "started": False} if action == "clean_zone" else None
+    if action == "pending_map" and payload.get("save"):
+        _request_map(3.0)                    # ya no es temporal: volver a leerlo, con sus habitaciones
     _optimistic_state(action, payload)
     ctx.mqtt.note_web_command(action, payload)
     await broadcast()
@@ -1462,6 +1532,20 @@ async def set_resend_before_clean(payload: dict):
     ctx.ui_prefs["resend_before_clean"] = bool(payload.get("value"))
     _save_prefs()
     return {"ok": True, "resend_before_clean": ctx.ui_prefs["resend_before_clean"]}
+
+
+@app.get("/api/rooms/due")
+def get_due_rooms():
+    """Habitaciones que tocan: las que llevan `days` días o más sin limpiarse (mapa activo)."""
+    return {"days": ctx.ui_prefs["due_days"], "rooms": _due_rooms(),
+            "map": bool((getattr(ctx.robot, "map", None) or {}).get("rooms"))}
+
+
+@app.post("/api/prefs/due_days")
+async def set_due_days(payload: dict):
+    ctx.ui_prefs["due_days"] = clamp_days(payload.get("value"))
+    _save_prefs()
+    return {"ok": True, **get_due_rooms()}
 
 
 @app.post("/api/prefs/lang")
@@ -1702,6 +1786,7 @@ async def maps_create(payload: dict):
     if ROBEYE:
         wipe = False                        # el mapa nuevo se añade; los del robot no se tocan
     if wipe:
+        backups.make("borrar")
         ids = _robot_known_map_ids()
         for mid in ids:
             try:
@@ -1741,6 +1826,7 @@ async def maps_delete(payload: dict):
       borrar el activo; se quedaría sin mapa), lo borra y activa el otro cargando sus datos.
     - Si es el ÚLTIMO mapa: se borra y el robot queda sin mapa (empezar de nuevo)."""
     mid = int(payload["id"])
+    backups.make("borrar")
     active = getattr(ctx.robot.state, "map_head_id", None)
     others = [m["id"] for m in ctx.house_maps.maps if m["id"] != mid]
     target = others[0] if others else None
@@ -1781,6 +1867,7 @@ async def maps_delete(payload: dict):
 async def maps_wipe(payload: dict = None):
     """Borra TODOS los mapas del robot y de Clean Assistant (empezar de cero / limpiar
     fantasmas al cambiar de servidor). El robot queda sin mapa; luego se crea uno nuevo."""
+    backups.make("borrar")
     ids = _robot_known_map_ids()
     for mid in ids:
         try:
@@ -1843,6 +1930,8 @@ async def room_update(payload: dict):
                 material = new_material
             if new_type is not None:
                 rtype = int(new_type)
+        if r["id"] != rid and r.get("placeholder"):
+            name = ""                    # las demás que aún no tienen nombre siguen sin él
         rooms.append({"room_id": r["id"], "room_name": name,
                       "room_type": rtype, "material": material})
     ctx.robot.command(cmd.set_plan_data(_map_head_id(), rooms))
@@ -1851,6 +1940,7 @@ async def room_update(payload: dict):
         if r["id"] == rid:
             if new_name:
                 r["name"] = new_name
+                r["named"], r["placeholder"] = True, False
             if new_material is not None:
                 r["material"] = cmd._lvl(cmd.MATERIALS, new_material)
             if new_type is not None:
@@ -2059,6 +2149,7 @@ async def config_import(payload: dict):
     las zonas y horarios del mapa activo por si el robot (o este servidor) no los tenía."""
     if not payload.get("clean_assistant_export"):
         return {"ok": False, "error": "Archivo no válido (no es una exportación de Clean Assistant)."}
+    backups.make("importar")
     if isinstance(payload.get("maps"), list):
         ctx.house_maps.maps = payload["maps"]
         ctx.house_maps.deleted = set(payload.get("deleted", []) or [])
@@ -2100,6 +2191,102 @@ async def config_import(payload: dict):
     await broadcast_view()
     return {"ok": True, "maps": len(ctx.house_maps.maps),
             "zones": len(ctx.zones.zones), "schedules": len(ctx.schedules.plans)}
+
+
+# ---- copias automáticas (backend/backups.py) ----
+backups = Backups(ctx.data("backups"), config_export)
+_backup_check = {"ts": 0.0}
+
+
+def _backup_step():
+    """Copia diaria: se mira una vez por hora."""
+    if time.time() - _backup_check["ts"] >= 3600:
+        _backup_check["ts"] = time.time()
+        if backups.daily():
+            print("[copias] copia diaria de mapas, zonas y horarios hecha")
+
+
+@app.get("/api/backups")
+def get_backups():
+    return {"backups": backups.list()}
+
+
+@app.post("/api/backups/restore")
+async def restore_backup(payload: dict):
+    """Restaura una copia automática (igual que importar un archivo exportado)."""
+    data = backups.read(payload.get("name"))
+    if data is None:
+        return {"ok": False, "error": "copia no encontrada"}
+    return await config_import(data)
+
+
+# ---- informe de diagnóstico, sin datos privados (backend/diag.py) ----
+_started = time.time()
+
+
+def _private_values() -> dict:
+    """Valores conocidos que no deben salir en el informe: {valor: marca}."""
+    out = {}
+
+    def add(label, *values):
+        for v in values:
+            if v not in (None, "", 0):
+                out[str(v)] = label
+    for p in ctx.schedules.plans:
+        add("horario", p.get("name"))
+    for o in getattr(ctx.robot, "orders", None) or []:
+        add("horario", o.get("order_name"))
+    for z in ctx.zones.zones + ((getattr(ctx.robot, "map", None) or {}).get("stored_zones") or []):
+        add("zona", z.get("name"))
+    for m in ctx.house_maps.maps:
+        add("mapa", m.get("name"), m.get("alias"), m.get("house"), m.get("house_alias"))
+        for r in m.get("rooms") or []:
+            add("habitación", r.get("name"))
+    for names in ctx.room_cache.values():
+        add("habitación", *names.values())
+    for r in (getattr(ctx.robot, "map", None) or {}).get("rooms") or []:
+        if r.get("named", True) and not r.get("placeholder"):
+            add("habitación", r.get("name"))
+    s = ctx.robot.state
+    add("mapa", s.map_name)
+    add("wifi", (s.wifi or {}).get("ssid"))
+    c = getattr(ctx.robot, "cfg", None)
+    add("robot", *(getattr(c, k, None) for k in ("did", "userid", "sn", "mac", "auth_jwt")))
+    add("servidor", env("MQTT_HOST", ""), getattr(ctx.robot, "host", None))
+    add("clave", *(env(k, "") for k in ("MQTT_USER", "MQTT_PASS", "MQTT_PASSWORD", "UI_PASSWORD", "TUYA_DEVICE_ID",
+                                        "TUYA_LOCAL_KEY", "AUTH_JWT")))
+    return out
+
+
+@app.get("/api/diagnostics")
+def get_diagnostics():
+    s, m = ctx.robot.state, getattr(ctx.robot, "map", None) or {}
+    rooms = m.get("rooms") or []
+    unnamed = sum(1 for r in rooms if r.get("placeholder"))
+    kinds = [z["kind"] for z in ctx.zones.for_map(_active_map())]
+    up = int(time.time() - _started)
+    offset = datetime.datetime.now().astimezone().strftime("%z")
+    info = {
+        "versión": app.version,
+        "instalación": "Home Assistant" if os.environ.get("SUPERVISOR_TOKEN") else "Docker / manual",
+        "sistema": f"Python {platform.python_version()}, {platform.system()} {platform.machine()}",
+        "encendido": f"{up // 3600} h {up % 3600 // 60} min, zona horaria UTC{offset}",
+        "robot": f"{get_info()['model']} ({getattr(getattr(ctx.robot, 'cfg', None), 'project_type', '-')})",
+        "backend": f"{BACKEND_NAME}, modo {MODE}, enlace {getattr(ctx.robot, 'link', 'local')}",
+        "conexión": "conectado" if s.online else "sin conexión",
+        "estado": f"{s.state} (workMode {s.work_mode}, batería {s.battery}, fallo {s.fault}, "
+                  f"mapa sin guardar: {'sí' if s.pending_map else 'no'})",
+        "mapa": (f"{m['bbox'][2]}x{m['bbox'][3]}, {sum(1 for r in rooms if r.get('named', True))} "
+                 f"habitaciones ({unnamed} sin nombre), {len(rooms)} segmentos") if m.get("bbox") else "ninguno",
+        "mapas guardados": len(ctx.house_maps.maps),
+        "zonas": ", ".join(f"{k}: {kinds.count(k)}" for k in sorted(set(kinds))) or "ninguna",
+        "horarios": f"{len(ctx.schedules.plans)} en Clean Assistant, "
+                    f"{len(getattr(ctx.robot, 'orders', None) or [])} en el robot",
+        "MQTT": ("conectado" if getattr(ctx.mqtt, "_mqtt_was_up", False) else "sin conexión")
+                if ctx.mqtt.enabled() else "no configurado",
+        "errores del bucle": "; ".join(f"{k}: {v}" for k, v in _loop_errors.items()) or "ninguno",
+    }
+    return {"text": diag.build(info, _private_values())}
 
 
 @app.get("/api/identity/export")

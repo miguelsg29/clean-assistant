@@ -57,6 +57,15 @@ def mqtt_match(filt, topic):
     if len(f) != len(t): return False
     return all(a == "+" or a == b for a, b in zip(f, t))
 
+# --- botón «Limpiar lo que toca»: usa los ajustes de los selectores
+br.due_provider = lambda: [13, 15]
+sent.clear(); br._vacuum_command("clean_due")
+assert sent[-1]["control"] == "setRoomClean" and sent[-1]["roomsID"] == [13, 15], sent
+br.due_provider = lambda: []
+sent.clear(); br._vacuum_command("clean_due"); assert sent == []
+mock._go("docked")
+br.due_provider = lambda: [13]
+
 # --- 0. toda command_topic publicada debe estar suscrita ---
 br._on_connect(fake, None, None, 0)
 cmd_topics = set()

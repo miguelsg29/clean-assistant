@@ -1,0 +1,101 @@
+"""App: bucle que aguanta errores, zona al momento, lo que toca, copias, habitaciones sin nombre y diagnóstico."""
+import os, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import asyncio, json, tempfile, time
+D = tempfile.mkdtemp()
+os.chdir(D)
+os.environ.update(DATA_DIR=D, CONGA_MODE="mock", CONGA_BACKEND="new", MQTT_HOST="", UI_PASSWORD="clave-larga", ROBOT_DID="123456")
+from backend import app as A
+from conga_core import commands as cmd
+c, run = A.ctx, asyncio.run
+sent = []
+real = c.robot.command
+c.robot.command = lambda x: (sent.append(x), real(x))[1]
+kinds = lambda: [x["control"] for x in sent]
+
+# --- bucle
+A.LOOP_S = 0.01
+calls = {"tick": 0, "mqtt": 0}
+def tick():
+    calls["tick"] += 1
+    raise RuntimeError("fallo de prueba")
+old_tick, c.robot.tick = c.robot.tick, tick
+old_pub, c.mqtt.publish_state = c.mqtt.publish_state, lambda: calls.__setitem__("mqtt", calls["mqtt"] + 1)
+async def few():
+    t = asyncio.create_task(A._loop()); await asyncio.sleep(0.4); assert not t.done(); t.cancel()
+run(few())
+c.robot.tick, c.mqtt.publish_state = old_tick, old_pub
+assert calls["tick"] > 3 and calls["mqtt"] > 3, calls
+assert sum("fallo de prueba" in l and "error en" in l for l in A.diag.log_lines) == 1, "un aviso, no uno por vuelta"
+print("OK el bucle sigue tras un error")
+
+# --- zona dibujada
+MID = 1700000000
+c.robot.state.map_head_id = MID
+SQ = [[0, 0], [2, 0], [2, 1], [0, 1]]
+c.zones.add("clean2", SQ, "Alfombra", mapid=MID)
+sent.clear()
+r = run(A.post_command({"action": "clean_zone", "points": SQ, "twice": True}))
+z = sent[-1]
+assert r["ok"] and z["control"] == "set_area" and z["area_type"] == 3 and len(z["virwallList"]) == 1, z
+assert z["virwallList"][0]["area_type"] == 1 and z["virwallList"][0]["Type"] == cmd.AREA_TWICE
+assert len(c.zones.zones) == 1, "no se guarda"
+for bad in ({}, {"points": [[0, 0]]}, {"points": "x"}, {"points": [[0, 0], [1, 1], [float("nan"), 2]]}):
+    assert run(A.post_command({"action": "clean_zone", **bad}))["ok"] is False, bad
+sent.clear(); c.robot.state.state = "docked"; A._restore_areas_step()
+assert sent == [], "aún no ha salido de la base"
+c.robot.state.state = "cleaning"; A._track_session(); A._restore_areas_step()
+assert c.session["zone"] is True
+c.session["area"], c.session["time"] = 2.0, 5
+c.robot.state.state = "docked"; e = A._track_session(); A._restore_areas_step(); A._restore_areas_step()
+assert e["zone"] is True and kinds() == ["set_area"] and sent[0]["area_type"] == 2, sent
+print("OK zona al momento, y se reponen las guardadas")
+
+# --- lo que toca
+c.robot.map = {"bbox": [0, 0, 30, 20], "rooms": [{"id": 10, "name": "Sala", "named": True}, {"id": 11, "name": "Baño", "named": True},
+               {"id": 12, "name": "Habitación 12", "named": True, "placeholder": True}, {"id": 70, "name": "x", "named": False}]}
+c.history.add({"id": int(time.time() * 1000), "kind": "clean", "map_id": MID, "room_ids": [10], "duration": 20})
+assert [x["id"] for x in A.get_due_rooms()["rooms"]] == [11, 12]
+sent.clear(); assert run(A.post_command({"action": "clean_due"}))["ok"]
+assert sent[-1]["roomsID"] == [11, 12] and c.mqtt.due_provider() == [11, 12]
+assert run(A.set_due_days({"value": 99}))["days"] == 30 and json.load(open("prefs.json"))["due_days"] == 30
+c.history.add({"id": int(time.time() * 1000) + 5, "kind": "clean", "map_id": MID, "room_ids": [11, 12], "duration": 20})
+sent.clear(); assert run(A.post_command({"action": "clean_due"}))["none_due"] and sent == []
+print("OK lo que toca")
+
+# --- nombrar una habitación sin nombre
+A._remember_rooms(); assert "12" not in c.room_cache[str(MID)]
+c.robot.map["rooms"].append({"id": 13, "name": "Habitación 13", "named": True, "placeholder": True})
+sent.clear(); assert run(A.room_update({"room": 12, "name": "Cocina"}))["ok"]
+info = {x["roomID"]: x["roomName"] for x in sent[-1]["roomInfo"]}
+assert info == {10: "Sala", 11: "Baño", 12: "Cocina", 13: ""}, info
+assert next(x for x in c.robot.map["rooms"] if x["id"] == 12)["placeholder"] is False
+print("OK nombrar habitaciones")
+
+# --- copias
+c.house_maps.record_active(MID, "Casa")
+assert A.backups.daily().endswith("-diaria.json") and A.backups.daily() is None, "una al día"
+assert A.backups.make("borrar").endswith("-diaria.json"), "sin cambios no se repite"
+c.zones.add("nogo", SQ, "Escalera", mapid=MID)
+time.sleep(1.1); run(A.post_command({"action": "pending_map", "save": True}))
+run(A.maps_wipe())
+assert c.zones.zones == [] and c.house_maps.maps == []
+lst = A.get_backups()["backups"]
+assert lst[0]["reason"] == "mapa" and (lst[0]["zones"], lst[0]["maps"]) == (2, 1), lst
+c.robot.state.map_head_id = None
+assert run(A.restore_backup({"name": lst[0]["name"]}))["ok"] and len(c.zones.zones) == 2 and c.house_maps.maps[0]["id"] == MID
+for bad in ("../zones.json", "x", None, "20260101-000000-diaria.json"):
+    assert run(A.restore_backup({"name": bad}))["ok"] is False, bad
+for i in range(30):
+    c.zones.zones[0]["name"] = f"n{i}"; A.backups.make("diaria", time.time() + i * 60 + 60)
+assert sum(n.endswith("-diaria.json") for n in A.backups._names()) == 7
+print("OK copias")
+
+# --- diagnóstico
+c.zones.zones[1]["name"] = "Escalera de Ana"
+print("zona Escalera de Ana en 192.168.1.9 con clave-larga")
+t = A.get_diagnostics()["text"]
+assert "Ana" not in t and "192.168" not in t and "clave-larga" not in t and "versión: " + A.app.version in t, t
+assert "sin nombre" in t
+print("OK diagnóstico")

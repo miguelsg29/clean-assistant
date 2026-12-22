@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from backend.battery import BatteryHealth
+from backend.due import DAYS_DEFAULT
 from backend.history import HistoryStore
 from backend.maps import MapStore
 from backend.schedules import ScheduleStore
@@ -27,7 +28,7 @@ def _default_ui_prefs() -> dict:
     # de idioma de la propia interfaz web (langSel, puramente client-side) -- el front llama a
     # /api/prefs/lang cuando el usuario lo cambia ahí.
     return {"map_image_live": False, "map_image_interval": 30,
-            "resend_before_clean": False, "lang": "es"}
+            "resend_before_clean": False, "due_days": DAYS_DEFAULT, "lang": "es"}
 
 
 @dataclass(eq=False)
@@ -54,6 +55,9 @@ class RobotContext:
     # gen. legacy: horarios que lanza CA a su hora (id del plan -> minuto lanzado; último lanzado)
     legacy_sched: dict = field(default_factory=lambda: {"fired": {}, "last": None})
     last_fault: Any = None          # último faultCode registrado en el historial (para no repetir)
+
+    # limpieza de una zona dibujada en curso: al volver a la base se reenvían las zonas guardadas
+    zone_clean: Optional[dict] = None
 
     first_run: dict = field(default_factory=dict)       # primer arranque: lo resuelve app.py al importar
     view_settings: dict = field(default_factory=dict)   # orientación del mapa (view.json): la carga app.py

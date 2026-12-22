@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.39.0
+**Nuevo**
+- **Limpiar una zona ahora** (pestaña Zonas): dibuja un rectángulo en el mapa y el robot limpia solo ahí, sin
+  guardar la zona. En los Conga; si en tu modelo no arranca, cuéntalo en un issue.
+- **Limpiar lo que toca** (pestaña Limpieza): las habitaciones que llevan los días que elijas sin limpiarse,
+  según el registro de actividad. También como botón en Home Assistant.
+- **Copias automáticas** de mapas, nombres de habitación, zonas y horarios: una al día y otra antes de borrar
+  mapas, guardar un mapa nuevo o importar. Se restauran en Ajustes → Copia de seguridad.
+- **Informe de diagnóstico** (Ajustes): versión, modelo, estado y registro sin datos privados, para adjuntarlo a
+  un issue.
+- **Habitaciones sin nombre:** un mapa guardado cuyas habitaciones no tienen nombre ahora las muestra como
+  «Habitación N», y se pueden elegir y renombrar. Antes no aparecían (#52).
+- El aviso de «mapa nuevo sin guardar» explica qué pierdes al guardarlo y cuándo conviene descartarlo.
+
+**Arreglado**
+- **Un corte de luz ya no borra tus datos.** Los ficheros se guardan de una vez y, si uno está dañado, se
+  recupera su última copia. Antes se leía como vacío y el siguiente guardado borraba el resto.
+- **Una conexión muda ya no bloquea al robot:** un escáner de puertos o un robot que se apagaba al conectar
+  dejaban esperando a todos los demás en el 9090.
+- Un robot que se apaga o pierde el WiFi se marca como desconectado en alrededor de un minuto. Antes podía
+  seguir «conectado».
+- **Horarios que dejaban de saltar** (3090/4090 y Rowenta): un error suelto paraba para siempre el bucle que los
+  lanza. Ahora se registra y sigue.
+- **Modo Cloud + Local:** se avisa del mapa nuevo sin guardar, se lee el estado del 6090 y funciona el arreglo de
+  la pausa del 7090. Hasta ahora solo iba en modo Local.
+- La opción `DEFAULT_MODE` de la configuración no se aplicaba.
+
+**Docker:** `docker-compose.yml` publica también los puertos 8001, 8002 y 8006 (sin ellos el robot dependía de
+la nube al arrancar) y pone la zona horaria con `TZ` (Europe/Madrid por defecto). Si tienes tu propio compose,
+añádelos.
+
+**Por dentro:** el estado de cada robot va agrupado, primer paso para varios robots en una instalación, gracias a
+@jguillen-lab (#48, #53). Alpine 3.23, versiones fijas de las dependencias, opciones del add-on explicadas en
+español e inglés, y la CI construye y arranca las dos imágenes.
+
 ## 0.38.4
 - **Mapas grandes que no se mostraban («Error -5 … truncated stream»).** El robot parte los mensajes
   grandes en varios trozos (el mapa tras un buen rato limpiando, o la lista de mapas cuando hay muchos) y

@@ -61,6 +61,7 @@
   .battglyph i.low{background:var(--critical)}
   .battchg{color:var(--accent);font-size:12px;line-height:1;margin-left:1px;animation:chgpulse 1.6s ease-in-out infinite}
   .battchg[hidden]{display:none}
+  .btn[hidden],.tinput[hidden]{display:none}
   @keyframes chgpulse{0%,100%{opacity:.5}50%{opacity:1}}
   .iconbtn{width:32px;height:32px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;box-shadow:var(--shadow)}
   .iconbtn:hover{color:var(--ink)}
@@ -445,9 +446,19 @@
           <button class="btn notuya" id="cleanSel" disabled>Limpiar selección</button>
           <button class="btn ghost" id="cleanAll">Limpieza completa de la casa</button>
         </div>
+        <div class="notuya" id="dueBox" hidden>
+          <div class="phead" style="margin-top:18px">Limpiar lo que toca</div>
+          <p class="hint" id="dueTxt" style="margin:0 0 6px"></p>
+          <div class="field"><label>Cada cuántos días</label><div class="slider"><input type="range" min="1" max="30" step="1" value="3" id="dueDays" aria-label="Cada cuántos días"/><span class="v" id="dueDaysV">3</span></div></div>
+          <div class="btnrow"><button class="btn ghost" id="cleanDue">Limpiar lo que toca</button></div>
+        </div>
       </div>
 
       <div class="tabpane" data-pane="zonas">
+        <div class="norobeye notuya">
+          <p class="hint" style="margin:0 0 6px">Dibuja un rectángulo en el mapa y el robot limpia solo ahí. La zona no se guarda.</p>
+          <div class="btnrow" style="margin:0 0 14px"><button class="btn zadd" data-kind="now">Limpiar una zona ahora</button></div>
+        </div>
         <p class="hint" id="zoneHint">Elige un tipo y dibuja un rectángulo sobre el mapa.</p>
         <div id="zoneList"></div>
         <div class="zbtns">
@@ -543,9 +554,19 @@
           <p class="hint" data-i18n-html="backup_desc" style="opacity:.7;font-size:11.5px;margin:6px 0">Exporta o importa la configuración de Clean Assistant: <b>mapas</b> (nombres), <b>zonas prohibidas</b>, <b>zonas sin fregona</b>, <b>zonas de limpieza</b> y <b>horarios</b>. Útil para pasarla entre servidores (p. ej. de este equipo al add-on de Home Assistant). Las <b>habitaciones</b> (nombres, tipo y suelo) las guarda el propio robot en su mapa, así que viajan con él.</p>
           <div class="btnrow"><button class="btn ghost" id="cfgExport" style="width:auto;padding:7px 14px;font-size:12.5px">Exportar</button><button class="btn ghost" id="cfgImport" style="width:auto;padding:7px 14px;font-size:12.5px">Importar…</button></div>
           <input type="file" id="cfgFile" accept="application/json,.json" style="display:none"/>
+          <div class="phead" style="margin-top:14px">Copias automáticas</div>
+          <p class="hint" style="opacity:.7;font-size:11.5px;margin:0 0 6px">Clean Assistant guarda una copia al día y otra antes de borrar mapas, guardar un mapa nuevo o importar. Restaurar una sustituye los mapas, zonas y horarios actuales.</p>
+          <div id="backupList"></div>
           <p class="hint nolegacy" data-i18n-html="backup_robotkey" style="opacity:.7;font-size:11.5px;margin:12px 0 6px;border-top:1px solid rgba(128,128,128,.18);padding-top:12px"><b>Datos del robot (llave de recuperación).</b> Exporta la <b>identidad del robot</b> (DID, número de serie, MAC…). Guárdala aparte, en lugar seguro: con ella Clean Assistant puede volver a servir al robot en una instalación nueva <b>sin pasar por la nube de Cecotec</b>. Son credenciales del robot; no las compartas. (El resto —mapas, zonas y horarios— va en la exportación de arriba.)</p>
           <div class="btnrow nolegacy"><button class="btn ghost" id="idExport" style="width:auto;padding:7px 14px;font-size:12.5px">Exportar datos del robot</button><button class="btn ghost" id="idImport" style="width:auto;padding:7px 14px;font-size:12.5px">Importar…</button></div>
           <input type="file" id="idFile" accept="application/json,.json" style="display:none"/>
+        </details>
+
+        <details class="netcfg" id="diagCfg">
+          <summary>Informe de diagnóstico</summary>
+          <p class="hint" style="opacity:.7;font-size:11.5px;margin:6px 0">Versión, modelo, estado y las últimas líneas del registro, para adjuntar a un aviso en GitHub. Se quitan el número de serie, la MAC, las IP, las claves y los nombres de habitaciones, mapas, zonas y horarios. Dale un vistazo antes de compartirlo.</p>
+          <div class="btnrow"><button class="btn ghost" id="diagMake" style="width:auto;padding:7px 14px;font-size:12.5px">Generar informe</button><button class="btn ghost" id="diagSave" style="width:auto;padding:7px 14px;font-size:12.5px" hidden>Descargar</button><button class="btn ghost" id="diagCopy" style="width:auto;padding:7px 14px;font-size:12.5px" hidden>Copiar</button></div>
+          <textarea id="diagTxt" class="tinput" readonly hidden rows="12" aria-label="Informe de diagnóstico" style="width:100%;margin:8px 0;font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;resize:vertical"></textarea>
         </details>
 
         <div class="phead notuya">Mapas de la casa</div>
@@ -679,6 +700,40 @@
   // Diccionario. Clave = texto ORIGEN en español (colapsando espacios). Solo se listan los
   // idiomas que difieren del español; lo que falte cae al español.
   var STR={
+  // — v0.39: zona al momento, lo que toca, copias y diagnóstico —
+  "¿Guardar el mapa nuevo? Pasa a ser el activo, sin los nombres de habitación, zonas ni horarios del que tenías (que se conserva en la lista). Si la casa no ha cambiado y el robot solo se ha desorientado, cancela y pulsa «Descartar».":{en:"Save the new map? It becomes the active one, without the room names, zones or schedules of your current map (which stays in the list). If your home hasn't changed and the robot just got lost, cancel and press \"Discard\".",pt:"Guardar o mapa novo? Passa a ser o ativo, sem os nomes das divisões, zonas nem horários do que tinha (que fica na lista). Se a casa não mudou e o robô apenas se desorientou, cancele e prima «Descartar».",fr:"Enregistrer la nouvelle carte ? Elle devient la carte active, sans les noms de pièces, zones ni horaires de l’ancienne (qui reste dans la liste). Si le logement n’a pas changé et que le robot s’est simplement perdu, annulez et appuyez sur « Ignorer ».",pl:"Zapisać nową mapę? Stanie się aktywna, bez nazw pomieszczeń, stref i harmonogramów dotychczasowej (która zostanie na liście). Jeśli mieszkanie się nie zmieniło, a robot tylko się zgubił, anuluj i naciśnij „Odrzuć”.",de:"Neue Karte speichern? Sie wird aktiv, ohne die Raumnamen, Zonen und Zeitpläne der bisherigen Karte (die in der Liste bleibt). Wenn sich die Wohnung nicht geändert hat und der Roboter nur die Orientierung verloren hat, brich ab und drücke „Verwerfen“.",it:"Salvare la nuova mappa? Diventa quella attiva, senza i nomi delle stanze, le zone e le programmazioni di quella attuale (che resta nell'elenco). Se la casa non è cambiata e il robot si è solo disorientato, annulla e premi «Scarta».",nl:"Nieuwe kaart opslaan? Die wordt actief, zonder de kamernamen, zones en schema's van je huidige kaart (die in de lijst blijft). Is je huis niet veranderd en was de robot alleen de weg kwijt, annuleer dan en druk op ‘Verwerpen’.",ca:"Desar el mapa nou? Passa a ser l'actiu, sense els noms d'habitació, zones ni horaris del que tenies (que es conserva a la llista). Si la casa no ha canviat i el robot només s'ha desorientat, cancel·la i prem «Descarta»."},
+  "¿Guardar el mapa nuevo?":{en:"Save the new map?",pt:"Guardar o mapa novo?",fr:"Enregistrer la nouvelle carte ?",pl:"Zapisać nową mapę?",de:"Neue Karte speichern?",it:"Salvare la nuova mappa?",nl:"Nieuwe kaart opslaan?",ca:"Desar el mapa nou?"},
+  "Limpiar una zona ahora":{en:"Clean an area now",pt:"Limpar uma zona agora",fr:"Nettoyer une zone maintenant",pl:"Posprzątaj strefę teraz",de:"Bereich jetzt reinigen",it:"Pulisci una zona ora",nl:"Nu een zone schoonmaken",ca:"Netejar una zona ara"},
+  "Dibuja un rectángulo en el mapa y el robot limpia solo ahí. La zona no se guarda.":{en:"Draw a rectangle on the map and the robot cleans just there. The area isn't saved.",pt:"Desenhe um retângulo no mapa e o robô limpa só aí. A zona não é guardada.",fr:"Dessinez un rectangle sur le plan et le robot ne nettoie que là. La zone n’est pas enregistrée.",pl:"Narysuj prostokąt na mapie, a robot posprząta tylko tam. Strefa nie jest zapisywana.",de:"Zeichne ein Rechteck auf die Karte und der Roboter reinigt nur dort. Der Bereich wird nicht gespeichert.",it:"Disegna un rettangolo sulla mappa e il robot pulisce solo lì. La zona non viene salvata.",nl:"Teken een rechthoek op de kaart en de robot maakt alleen daar schoon. De zone wordt niet opgeslagen.",ca:"Dibuixa un rectangle al mapa i el robot neteja només allà. La zona no es desa."},
+  "Zona a limpiar":{en:"Area to clean",pt:"Zona a limpar",fr:"Zone à nettoyer",pl:"Strefa do sprzątania",de:"Zu reinigender Bereich",it:"Zona da pulire",nl:"Schoon te maken zone",ca:"Zona a netejar"},
+  "¿Limpiar esta zona ahora?":{en:"Clean this area now?",pt:"Limpar esta zona agora?",fr:"Nettoyer cette zone maintenant ?",pl:"Posprzątać tę strefę teraz?",de:"Diesen Bereich jetzt reinigen?",it:"Pulire questa zona ora?",nl:"Deze zone nu schoonmaken?",ca:"Netejar aquesta zona ara?"},
+  "No se pudo iniciar la limpieza.":{en:"Couldn't start cleaning.",pt:"Não foi possível iniciar a limpeza.",fr:"Impossible de démarrer le nettoyage.",pl:"Nie udało się rozpocząć sprzątania.",de:"Die Reinigung konnte nicht gestartet werden.",it:"Impossibile avviare la pulizia.",nl:"Kon het schoonmaken niet starten.",ca:"No s'ha pogut iniciar la neteja."},
+  "Zona del mapa":{en:"Map area",pt:"Zona do mapa",fr:"Zone de la carte",pl:"Strefa na mapie",de:"Kartenbereich",it:"Zona della mappa",nl:"Zone op de kaart",ca:"Zona del mapa"},
+  "Limpiar lo que toca":{en:"Clean what's due",pt:"Limpar o que está em falta",fr:"Nettoyer ce qui est à faire",pl:"Posprzątaj zaległe",de:"Fällige Räume reinigen",it:"Pulisci ciò che serve",nl:"Schoonmaken wat aan de beurt is",ca:"Netejar el que toca"},
+  "Cada cuántos días":{en:"Every how many days",pt:"A cada quantos dias",fr:"Tous les combien de jours",pl:"Co ile dni",de:"Alle wie viele Tage",it:"Ogni quanti giorni",nl:"Om de hoeveel dagen",ca:"Cada quants dies"},
+  "Toca: {list}.":{en:"Due: {list}.",pt:"Em falta: {list}.",fr:"À faire : {list}.",pl:"Zaległe: {list}.",de:"Fällig: {list}.",it:"Da pulire: {list}.",nl:"Aan de beurt: {list}.",ca:"Toca: {list}."},
+  "{name} (hace {n} días)":{en:"{name} ({n} days ago)",pt:"{name} (há {n} dias)",fr:"{name} (il y a {n} jours)",pl:"{name} ({n} dni temu)",de:"{name} (vor {n} Tagen)",it:"{name} ({n} giorni fa)",nl:"{name} ({n} dagen geleden)",ca:"{name} (fa {n} dies)"},
+  "{name} (ayer)":{en:"{name} (yesterday)",pt:"{name} (ontem)",fr:"{name} (hier)",pl:"{name} (wczoraj)",de:"{name} (gestern)",it:"{name} (ieri)",nl:"{name} (gisteren)",ca:"{name} (ahir)"},
+  "{name} (sin registro)":{en:"{name} (no record)",pt:"{name} (sem registo)",fr:"{name} (aucune trace)",pl:"{name} (brak wpisu)",de:"{name} (kein Eintrag)",it:"{name} (nessuna registrazione)",nl:"{name} (niet geregistreerd)",ca:"{name} (sense registre)"},
+  "Todo al día, según el registro de actividad.":{en:"All up to date, according to the activity log.",pt:"Tudo em dia, segundo o registo de atividade.",fr:"Tout est à jour, d’après le journal d’activité.",pl:"Wszystko posprzątane, według dziennika aktywności.",de:"Alles aktuell, laut Aktivitätsprotokoll.",it:"Tutto in ordine, secondo il registro attività.",nl:"Alles is bij, volgens het activiteitenlogboek.",ca:"Tot al dia, segons el registre d'activitat."},
+  "Copias automáticas":{en:"Automatic backups",pt:"Cópias automáticas",fr:"Sauvegardes automatiques",pl:"Automatyczne kopie",de:"Automatische Sicherungen",it:"Copie automatiche",nl:"Automatische back-ups",ca:"Còpies automàtiques"},
+  "Clean Assistant guarda una copia al día y otra antes de borrar mapas, guardar un mapa nuevo o importar. Restaurar una sustituye los mapas, zonas y horarios actuales.":{en:"Clean Assistant keeps one backup a day and another before deleting maps, saving a new map or importing. Restoring one replaces the current maps, zones and schedules.",pt:"O Clean Assistant guarda uma cópia por dia e outra antes de eliminar mapas, guardar um mapa novo ou importar. Restaurar uma substitui os mapas, zonas e horários atuais.",fr:"Clean Assistant garde une sauvegarde par jour et une autre avant de supprimer des cartes, d’enregistrer une nouvelle carte ou d’importer. En restaurer une remplace les cartes, zones et horaires actuels.",pl:"Clean Assistant zapisuje kopię raz dziennie oraz przed usunięciem map, zapisaniem nowej mapy lub importem. Przywrócenie kopii zastępuje obecne mapy, strefy i harmonogramy.",de:"Clean Assistant legt täglich eine Sicherung an und eine weitere vor dem Löschen von Karten, dem Speichern einer neuen Karte oder einem Import. Beim Wiederherstellen werden die aktuellen Karten, Zonen und Zeitpläne ersetzt.",it:"Clean Assistant conserva una copia al giorno e un'altra prima di eliminare mappe, salvare una nuova mappa o importare. Ripristinarne una sostituisce mappe, zone e programmazioni attuali.",nl:"Clean Assistant bewaart één back-up per dag en nog een voordat er kaarten worden verwijderd, een nieuwe kaart wordt opgeslagen of er wordt geïmporteerd. Terugzetten vervangt de huidige kaarten, zones en schema's.",ca:"Clean Assistant desa una còpia al dia i una altra abans d'esborrar mapes, desar un mapa nou o importar. Restaurar-ne una substitueix els mapes, zones i horaris actuals."},
+  "Aún no hay copias.":{en:"No backups yet.",pt:"Ainda não há cópias.",fr:"Aucune sauvegarde pour l’instant.",pl:"Brak kopii.",de:"Noch keine Sicherungen.",it:"Ancora nessuna copia.",nl:"Nog geen back-ups.",ca:"Encara no hi ha còpies."},
+  "Diaria":{en:"Daily",pt:"Diária",fr:"Quotidienne",pl:"Dzienna",de:"Täglich",it:"Giornaliera",nl:"Dagelijks",ca:"Diària"},
+  "Antes de borrar mapas":{en:"Before deleting maps",pt:"Antes de eliminar mapas",fr:"Avant de supprimer des cartes",pl:"Przed usunięciem map",de:"Vor dem Löschen von Karten",it:"Prima di eliminare mappe",nl:"Vóór het verwijderen van kaarten",ca:"Abans d'esborrar mapes"},
+  "Antes de guardar un mapa nuevo":{en:"Before saving a new map",pt:"Antes de guardar um mapa novo",fr:"Avant d’enregistrer une nouvelle carte",pl:"Przed zapisaniem nowej mapy",de:"Vor dem Speichern einer neuen Karte",it:"Prima di salvare una nuova mappa",nl:"Vóór het opslaan van een nieuwe kaart",ca:"Abans de desar un mapa nou"},
+  "Antes de importar":{en:"Before importing",pt:"Antes de importar",fr:"Avant d’importer",pl:"Przed importem",de:"Vor dem Import",it:"Prima di importare",nl:"Vóór het importeren",ca:"Abans d'importar"},
+  "{maps} mapa(s) · {rooms} habitaciones · {zones} zona(s) · {schedules} horario(s)":{en:"{maps} map(s) · {rooms} rooms · {zones} zone(s) · {schedules} schedule(s)",pt:"{maps} mapa(s) · {rooms} divisões · {zones} zona(s) · {schedules} horário(s)",fr:"{maps} carte(s) · {rooms} pièces · {zones} zone(s) · {schedules} horaire(s)",pl:"Mapy: {maps} · pomieszczenia: {rooms} · strefy: {zones} · harmonogramy: {schedules}",de:"{maps} Karte(n) · {rooms} Räume · {zones} Zone(n) · {schedules} Zeitplan/-pläne",it:"{maps} mappa/e · {rooms} stanze · {zones} zona/e · {schedules} programmazione/i",nl:"{maps} kaart(en) · {rooms} kamers · {zones} zone(s) · {schedules} schema('s)",ca:"{maps} mapa(es) · {rooms} habitacions · {zones} zona(es) · {schedules} horari(s)"},
+  "Restaurar":{en:"Restore",pt:"Restaurar",fr:"Restaurer",pl:"Przywróć",de:"Wiederherstellen",it:"Ripristina",nl:"Terugzetten",ca:"Restaurar"},
+  "¿Restaurar la copia del {date}? Sustituirá los mapas, zonas y horarios actuales de Clean Assistant.":{en:"Restore the backup from {date}? It will replace Clean Assistant's current maps, zones and schedules.",pt:"Restaurar a cópia de {date}? Substituirá os mapas, zonas e horários atuais do Clean Assistant.",fr:"Restaurer la sauvegarde du {date} ? Elle remplacera les cartes, zones et horaires actuels de Clean Assistant.",pl:"Przywrócić kopię z {date}? Zastąpi obecne mapy, strefy i harmonogramy Clean Assistant.",de:"Sicherung vom {date} wiederherstellen? Sie ersetzt die aktuellen Karten, Zonen und Zeitpläne von Clean Assistant.",it:"Ripristinare la copia del {date}? Sostituirà mappe, zone e programmazioni attuali di Clean Assistant.",nl:"De back-up van {date} terugzetten? Die vervangt de huidige kaarten, zones en schema's van Clean Assistant.",ca:"Restaurar la còpia del {date}? Substituirà els mapes, zones i horaris actuals de Clean Assistant."},
+  "Copia restaurada.":{en:"Backup restored.",pt:"Cópia restaurada.",fr:"Sauvegarde restaurée.",pl:"Kopia przywrócona.",de:"Sicherung wiederhergestellt.",it:"Copia ripristinata.",nl:"Back-up teruggezet.",ca:"Còpia restaurada."},
+  "No se pudo restaurar.":{en:"Couldn't restore it.",pt:"Não foi possível restaurar.",fr:"Impossible de restaurer.",pl:"Nie udało się przywrócić.",de:"Wiederherstellen fehlgeschlagen.",it:"Impossibile ripristinare.",nl:"Terugzetten is mislukt.",ca:"No s'ha pogut restaurar."},
+  "Informe de diagnóstico":{en:"Diagnostic report",pt:"Relatório de diagnóstico",fr:"Rapport de diagnostic",pl:"Raport diagnostyczny",de:"Diagnosebericht",it:"Rapporto diagnostico",nl:"Diagnoserapport",ca:"Informe de diagnòstic"},
+  "Versión, modelo, estado y las últimas líneas del registro, para adjuntar a un aviso en GitHub. Se quitan el número de serie, la MAC, las IP, las claves y los nombres de habitaciones, mapas, zonas y horarios. Dale un vistazo antes de compartirlo.":{en:"Version, model, status and the latest log lines, to attach to a GitHub issue. The serial number, MAC, IPs, keys and the names of rooms, maps, zones and schedules are removed. Have a look before you share it.",pt:"Versão, modelo, estado e as últimas linhas do registo, para anexar a um aviso no GitHub. São retirados o número de série, o MAC, os IP, as chaves e os nomes de divisões, mapas, zonas e horários. Dê uma vista de olhos antes de o partilhar.",fr:"Version, modèle, état et dernières lignes du journal, à joindre à un ticket GitHub. Le numéro de série, l’adresse MAC, les IP, les clés et les noms de pièces, cartes, zones et horaires sont retirés. Jetez-y un œil avant de le partager.",pl:"Wersja, model, stan i ostatnie wiersze dziennika, do dołączenia do zgłoszenia na GitHubie. Numer seryjny, MAC, adresy IP, klucze oraz nazwy pomieszczeń, map, stref i harmonogramów są usuwane. Przejrzyj go przed udostępnieniem.",de:"Version, Modell, Status und die letzten Protokollzeilen, zum Anhängen an ein GitHub-Issue. Seriennummer, MAC, IPs, Schlüssel und die Namen von Räumen, Karten, Zonen und Zeitplänen werden entfernt. Schau kurz drüber, bevor du ihn teilst.",it:"Versione, modello, stato e ultime righe del registro, da allegare a una segnalazione su GitHub. Vengono rimossi numero di serie, MAC, IP, chiavi e nomi di stanze, mappe, zone e programmazioni. Dagli un'occhiata prima di condividerlo.",nl:"Versie, model, status en de laatste logregels, om bij een GitHub-issue te voegen. Serienummer, MAC, IP-adressen, sleutels en de namen van kamers, kaarten, zones en schema's worden verwijderd. Kijk het even na voordat je het deelt.",ca:"Versió, model, estat i les últimes línies del registre, per adjuntar a un avís a GitHub. Es treuen el número de sèrie, la MAC, les IP, les claus i els noms d'habitacions, mapes, zones i horaris. Fes-hi un cop d'ull abans de compartir-lo."},
+  "Generar informe":{en:"Create report",pt:"Gerar relatório",fr:"Générer le rapport",pl:"Utwórz raport",de:"Bericht erstellen",it:"Genera rapporto",nl:"Rapport maken",ca:"Generar informe"},
+  "Descargar":{en:"Download",pt:"Transferir",fr:"Télécharger",pl:"Pobierz",de:"Herunterladen",it:"Scarica",nl:"Downloaden",ca:"Descarregar"},
+  "Copiar":{en:"Copy",pt:"Copiar",fr:"Copier",pl:"Kopiuj",de:"Kopieren",it:"Copia",nl:"Kopiëren",ca:"Copiar"},
+  "No se pudo generar el informe.":{en:"Couldn't create the report.",pt:"Não foi possível gerar o relatório.",fr:"Impossible de générer le rapport.",pl:"Nie udało się utworzyć raportu.",de:"Der Bericht konnte nicht erstellt werden.",it:"Impossibile generare il rapporto.",nl:"Kon het rapport niet maken.",ca:"No s'ha pogut generar l'informe."},
   "Ajustes cambiados en el robot":{en:"Settings changed on the robot",pt:"Definições alteradas no robô",fr:"Réglages modifiés sur le robot",pl:"Zmienione ustawienia robota",de:"Geänderte Einstellungen am Roboter",it:"Impostazioni modificate sul robot",nl:"Gewijzigde instellingen op de robot",ca:"Ajustos canviats al robot"},
   "Al configurarse, Clean Assistant ha cambiado dos ajustes del robot: ha desactivado las actualizaciones automáticas (para que una actualización no rompa el control local) y ha puesto el vaciado de la base después de cada limpieza. Puedes cambiar los dos en Ajustes.":{en:"While setting itself up, Clean Assistant changed two robot settings: it turned off automatic updates (so an update can't break local control) and set the dock to empty after every clean. You can change both in Settings.",pt:"Ao configurar-se, o Clean Assistant alterou duas definições do robô: desativou as atualizações automáticas (para que uma atualização não estrague o controlo local) e pôs o esvaziamento da base depois de cada limpeza. Podes alterar as duas nas Definições.",fr:"En se configurant, Clean Assistant a modifié deux réglages du robot : il a désactivé les mises à jour automatiques (pour qu'une mise à jour ne casse pas le contrôle local) et a réglé le vidage de la base après chaque nettoyage. Vous pouvez modifier les deux dans les Réglages.",pl:"Podczas konfiguracji Clean Assistant zmienił dwa ustawienia robota: wyłączył automatyczne aktualizacje (aby aktualizacja nie zepsuła sterowania lokalnego) i ustawił opróżnianie stacji po każdym sprzątaniu. Oba możesz zmienić w Ustawieniach.",de:"Bei der Einrichtung hat Clean Assistant zwei Einstellungen des Roboters geändert: Automatische Updates sind aus (damit ein Update die lokale Steuerung nicht kaputt macht) und die Station wird nach jeder Reinigung geleert. Beides kannst du in den Einstellungen ändern.",it:"Durante la configurazione, Clean Assistant ha cambiato due impostazioni del robot: ha disattivato gli aggiornamenti automatici (perché un aggiornamento non rompa il controllo locale) e ha impostato lo svuotamento della base dopo ogni pulizia. Puoi cambiarle entrambe nelle Impostazioni.",nl:"Bij het instellen heeft Clean Assistant twee instellingen van de robot gewijzigd: automatische updates staan uit (zodat een update de lokale bediening niet breekt) en het station wordt na elke schoonmaakbeurt geleegd. Je kunt beide wijzigen in Instellingen.",ca:"En configurar-se, Clean Assistant ha canviat dos ajustos del robot: ha desactivat les actualitzacions automàtiques (perquè una actualització no trenqui el control local) i ha posat el buidatge de la base després de cada neteja. Pots canviar-los tots dos a Ajustos."},
   // — cabecera / estado —
@@ -1013,7 +1068,6 @@
   "Ciclos de carga":{en:"Charge cycles",pt:"Ciclos de carga",fr:"Cycles de charge",pl:"Cykle ładowania",de:"Ladezyklen",it:"Cicli di carica",nl:"Laadcycli",ca:"Cicles de càrrega"},
   "Salud estimada":{en:"Estimated health",pt:"Saúde estimada",fr:"Santé estimée",pl:"Szacowany stan",de:"Geschätzter Zustand",it:"Salute stimata",nl:"Geschatte conditie",ca:"Salut estimada"},
   "Consumo al limpiar":{en:"Drain while cleaning",pt:"Consumo ao limpar",fr:"Consommation en nettoyage",pl:"Zużycie podczas sprzątania",de:"Verbrauch beim Reinigen",it:"Consumo in pulizia",nl:"Verbruik tijdens schoonmaken",ca:"Consum en netejar"},
-  "¿Guardar el mapa nuevo? Se guarda como un mapa aparte y pasa a ser el activo; el que tenías se conserva en la lista.":{en:"Save the new map? It's saved as a separate map and becomes the active one; your current map stays in the list.",pt:"Guardar o novo mapa? É guardado como um mapa à parte e passa a ser o ativo; o que tinhas fica na lista.",fr:"Enregistrer la nouvelle carte ? Elle est enregistrée à part et devient la carte active ; l'ancienne reste dans la liste.",pl:"Zapisać nową mapę? Zostanie zapisana jako osobna mapa i stanie się aktywna; obecna mapa pozostanie na liście.",de:"Neue Karte speichern? Sie wird als eigene Karte gespeichert und wird aktiv; deine bisherige Karte bleibt in der Liste.",it:"Salvare la nuova mappa? Viene salvata come mappa a parte e diventa quella attiva; quella attuale resta nell'elenco.",nl:"Nieuwe kaart opslaan? Hij wordt als aparte kaart opgeslagen en wordt de actieve; je huidige kaart blijft in de lijst.",ca:"Desar el mapa nou? Es desa com un mapa a part i passa a ser l'actiu; el que tenies es conserva a la llista."},
   "Sensores":{en:"Sensors",pt:"Sensores",fr:"Capteurs",pl:"Czujniki",de:"Sensoren",it:"Sensori",nl:"Sensoren",ca:"Sensors"},
   "Limpia los sensores cada {limit} h de trabajo. Llevas {hours} h.":{en:"Clean the sensors every {limit} h of work. Current: {hours} h.",pt:"Limpe os sensores a cada {limit} h de trabalho. Leva {hours} h.",fr:"Nettoyez les capteurs toutes les {limit} h de travail. Actuellement : {hours} h.",pl:"Czyść czujniki co {limit} h pracy. Obecnie: {hours} h.",de:"Sensoren alle {limit} h Betrieb reinigen. Bisher: {hours} h.",it:"Pulisci i sensori ogni {limit} h di lavoro. Finora: {hours} h.",nl:"Reinig de sensoren elke {limit} u werk. Nu: {hours} u.",ca:"Neteja els sensors cada {limit} h de treball. Portes {hours} h."},
   "Pulsa cuando hayas limpiado los sensores":{en:"Press after cleaning the sensors",pt:"Prima depois de limpar os sensores",fr:"Appuyez après avoir nettoyé les capteurs",pl:"Naciśnij po wyczyszczeniu czujników",de:"Nach dem Reinigen der Sensoren drücken",it:"Premi dopo aver pulito i sensori",nl:"Druk na het reinigen van de sensoren",ca:"Prem quan hagis netejat els sensors"},
@@ -1160,7 +1214,8 @@
   var TRAIL=[];                     // traza del recorrido (puntos [x,y] en metros; se dibuja con worldToCell)
   var ZONES=[], drawKind=null, drawStart=null, drawRect=null, moveZoneId=null;
   var ZK={nogo:{c:'--critical',l:'Prohibida'},nomop:{c:'--water',l:'Sin fregona'},
-          clean:{c:'--accent',l:'Limpieza'},clean2:{c:'--accent',l:'Limpieza x2'}};
+          clean:{c:'--accent',l:'Limpieza'},clean2:{c:'--accent',l:'Limpieza x2'},
+          now:{c:'--accent',l:'Zona a limpiar'}};   // limpiar ya, sin guardarla
   // orientación de la VISTA del mapa (no afecta a las coords que van al robot).
   // flip=1 por defecto: el mapa del Conga sale en espejo respecto a la casa real.
   var VIEW={rot:0,flip:1}, LAST_BBOX=null;
@@ -1236,7 +1291,7 @@
   }
   function fmtM2(a){ if(a==null)return ''; return (a>=100?a.toFixed(0):a.toFixed(1))+' m²'; }
   function buildChips(){
-    computeAreas();
+    computeAreas(); loadDue();
     var wrap=document.getElementById('roomChips');
     wrap.innerHTML='';
     ROOMS.forEach(function(r){
@@ -1493,6 +1548,29 @@
     if(selected.size)api('clean_rooms',{rooms:Array.from(selected),twice:twiceOn});
   });
   document.getElementById('cleanAll').addEventListener('click',function(){api('clean_all');});
+  // ---- limpiar lo que toca: habitaciones que llevan N días o más sin limpiarse ----
+  var _dueTimer=null;
+  function showDue(d){
+    var box=document.getElementById('dueBox'), sl=document.getElementById('dueDays'), rooms=d.rooms||[];
+    box.hidden=!NAMED.size||!d.map;       // sin mapa no hay nada que decir
+    if(document.activeElement!==sl){ sl.value=d.days; document.getElementById('dueDaysV').textContent=d.days; }
+    document.getElementById('dueTxt').textContent=rooms.length
+      ? t('Toca: {list}.',{list:rooms.map(function(r){
+          return r.days==null?t('{name} (sin registro)',{name:r.name}):r.days===1?t('{name} (ayer)',{name:r.name}):t('{name} (hace {n} días)',{name:r.name,n:r.days}); }).join(', ')})
+      : t('Todo al día, según el registro de actividad.');
+    document.getElementById('cleanDue').disabled=!rooms.length;
+  }
+  function loadDue(){                       // agrupa las peticiones: el mapa llega cada pocos segundos
+    if(_dueTimer)return;
+    _dueTimer=setTimeout(function(){ _dueTimer=null;
+      fetch(BASE+'api/rooms/due').then(function(r){return r.json();}).then(showDue).catch(function(){}); },1500);
+  }
+  document.getElementById('cleanDue').addEventListener('click',function(){ api('clean_due').then(function(r){
+    if(!r.ok&&!r.none_due) uiAlert(t('No se pudo iniciar la limpieza.')); loadDue(); }); });
+  document.getElementById('dueDays').addEventListener('input',function(){ document.getElementById('dueDaysV').textContent=this.value; });
+  document.getElementById('dueDays').addEventListener('change',function(){ this.blur();
+    fetch(BASE+'api/prefs/due_days',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:+this.value})})
+      .then(function(r){return r.json();}).then(showDue); });
   document.getElementById('dustBtn').addEventListener('click',function(){api('dust');});
   document.getElementById('dustFreq').addEventListener('change',function(){api('dust_freq',{value:+this.value});});
   document.getElementById('entityLangSel').addEventListener('change',async function(){
@@ -1537,7 +1615,7 @@
   }
   // ---- solo gen. legacy: mapa nuevo pendiente, reiniciar mapa e "ir aquí" (como Congatudo) ----
   document.getElementById('pendSave').addEventListener('click',async function(){
-    if(await uiConfirm(t('¿Guardar el mapa nuevo? Se guarda como un mapa aparte y pasa a ser el activo; el que tenías se conserva en la lista.'))){ document.getElementById('pendMap').hidden=true; api('pending_map',{save:true}); }
+    if(await uiConfirm((HOUSE_MAPS.maps||[]).length?t('¿Guardar el mapa nuevo? Pasa a ser el activo, sin los nombres de habitación, zonas ni horarios del que tenías (que se conserva en la lista). Si la casa no ha cambiado y el robot solo se ha desorientado, cancela y pulsa «Descartar».'):t('¿Guardar el mapa nuevo?'))){ document.getElementById('pendMap').hidden=true; api('pending_map',{save:true}); }
   });
   document.getElementById('pendDrop').addEventListener('click',async function(){
     if(await uiConfirm(t('¿Descartar el mapa nuevo? El robot seguirá con el que tenía.'))){ document.getElementById('pendMap').hidden=true; api('pending_map',{save:false}); }
@@ -2178,7 +2256,13 @@
           x1=Math.max(drawStart[0],end[0]),y1=Math.max(drawStart[1],end[1]), kind=drawKind;
       if((x1-x0)>3&&(y1-y0)>3){
         var pts=[cellToWorld(x0,y0),cellToWorld(x1,y0),cellToWorld(x1,y1),cellToWorld(x0,y1)];
-        if(moveZoneId!=null){                                   // reposicionar una zona existente
+        if(kind==='now'){                                       // limpiar esta zona ahora
+          exitDraw(); renderRealMap();
+          uiConfirm(t('¿Limpiar esta zona ahora?')).then(function(ok){
+            if(ok) api('clean_zone',{points:pts,twice:twiceOn}).then(function(r){
+              if(!r.ok||(r.result&&r.result.ok===false)) uiAlert(t('No se pudo iniciar la limpieza.')); });
+          });
+        } else if(moveZoneId!=null){                                   // reposicionar una zona existente
           var mid=moveZoneId; exitDraw();
           fetch(BASE+'api/zones/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:mid,points:pts})})
             .then(function(r){return r.json();}).then(function(res){ if(res.zones){ZONES=res.zones;renderZones();} renderRealMap(); });
@@ -2472,7 +2556,7 @@
   // ---- registro de actividad (historial de limpiezas) ----
   var HISTORY=[], HIST_PAGE=0, HIST_PER_PAGE=10, HIST_PAGING=false;
   function renderHistory(){
-    renderMapStats();
+    renderMapStats(); loadDue();
     var el=document.getElementById('histList'); if(!el)return;
     // al cambiar de página, la lista no encoge (una página con avisos es más corta): si encogiera,
     // el navegador recortaría el scroll y el contenido daría un salto
@@ -2509,7 +2593,7 @@
         el.appendChild(d); return;
       }
       var badge=h.type==='programada'?('<span class="hbadge sched">'+t('Programada')+(h.sched?(' · '+esc(h.sched)):'')+'</span>'):'<span class="hbadge man">'+t('Manual')+'</span>';
-      var rooms=(h.rooms&&h.rooms.length)?h.rooms.join(', '):t('Toda la casa');
+      var rooms=h.zone?t('Zona del mapa'):(h.rooms&&h.rooms.length)?h.rooms.join(', '):t('Toda la casa');
       d.innerHTML='<div class="htop">'+badge+'<span class="hwhen">'+esc(t(h.day))+' '+esc(h.date)+' · '+esc(h.time_hm)+'</span></div>'+
         '<div class="hmid">'+esc(rooms)+'</div>'+
         '<div class="hbot">'+(h.area?esc(h.area)+' m²':'—')+' · '+(h.duration?esc(h.duration)+' min':'—')+(h.map_name?(' · '+esc(h.map_name)):'')+'</div>';
@@ -2712,6 +2796,50 @@
           }).catch(function(){ uiAlert(t('No se pudo importar.')); });
       };
       rd.readAsText(f); e.target.value='';
+    });
+  })();
+  // ---- copias automáticas ----
+  var BK_WHY={diaria:'Diaria',borrar:'Antes de borrar mapas',mapa:'Antes de guardar un mapa nuevo',importar:'Antes de importar'};
+  function loadBackups(){
+    var el=document.getElementById('backupList');
+    fetch(BASE+'api/backups').then(function(r){return r.json();}).then(function(d){
+      el.innerHTML='';
+      if(!(d.backups||[]).length){ el.innerHTML='<p class="hint" style="opacity:.65;margin:2px 0 8px">'+t('Aún no hay copias.')+'</p>'; return; }
+      d.backups.forEach(function(b){
+        var row=document.createElement('div'); row.className='row';
+        row.innerHTML='<div class="rt"><div class="t"></div><div class="d"></div></div><button class="btn ghost" style="width:auto;flex:0 0 auto;padding:6px 12px;font-size:12px"></button>';
+        row.querySelector('.t').textContent=b.date+' '+b.time+' · '+t(BK_WHY[b.reason]||b.reason);
+        row.querySelector('.d').textContent=t('{maps} mapa(s) · {rooms} habitaciones · {zones} zona(s) · {schedules} horario(s)',b);
+        var bt=row.querySelector('button'); bt.textContent=t('Restaurar');
+        bt.addEventListener('click',async function(){
+          if(!(await uiConfirm(t('¿Restaurar la copia del {date}? Sustituirá los mapas, zonas y horarios actuales de Clean Assistant.',{date:b.date+' '+b.time})))) return;
+          fetch(BASE+'api/backups/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:b.name})})
+            .then(function(r){return r.json();}).then(function(res){ uiAlert(res.ok?t('Copia restaurada.'):t('No se pudo restaurar.')); loadBackups(); })
+            .catch(function(){ uiAlert(t('No se pudo restaurar.')); });
+        });
+        el.appendChild(row);
+      });
+    }).catch(function(){});
+  }
+  document.getElementById('backupCfg').addEventListener('toggle',function(){ if(this.open)loadBackups(); });
+  // ---- informe de diagnóstico ----
+  (function initDiag(){
+    var tx=document.getElementById('diagTxt'), sv=document.getElementById('diagSave'), cp=document.getElementById('diagCopy');
+    document.getElementById('diagMake').addEventListener('click',function(){
+      fetch(BASE+'api/diagnostics').then(function(r){return r.json();}).then(function(d){
+        tx.value=d.text; tx.hidden=sv.hidden=cp.hidden=false;
+      }).catch(function(){ uiAlert(t('No se pudo generar el informe.')); });
+    });
+    sv.addEventListener('click',function(){
+      var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([tx.value],{type:'text/plain;charset=utf-8'}));
+      a.download='clean-assistant-diagnostico.txt'; document.body.appendChild(a); a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
+    });
+    cp.addEventListener('click',function(){
+      tx.focus(); tx.select();                    // sin https no hay portapapeles moderno: se copia la selección
+      var done=function(){ cp.textContent=t('¡copiado!'); setTimeout(function(){cp.textContent=t('Copiar');},900); };
+      if(navigator.clipboard&&window.isSecureContext) navigator.clipboard.writeText(tx.value).then(done,function(){});
+      else if(document.execCommand('copy')) done();
     });
   })();
   // ---- exportar / importar identidad del robot (llave de recuperación) ----

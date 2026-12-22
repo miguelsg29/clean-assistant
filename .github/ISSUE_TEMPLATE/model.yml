@@ -1,0 +1,30 @@
+name: "New model / Modelo nuevo"
+description: "Tell how Clean Assistant works on your robot / Cuenta cómo va Clean Assistant en tu robot"
+title: "Model / Modelo: "
+body:
+  - type: input
+    id: model
+    attributes:
+      label: "Robot model / Modelo del robot"
+      placeholder: "Conga 5490"
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: "PROJECT_TYPE"
+      description: "In the diagnostic report, «robot» line (Settings → Diagnostic report) / En el informe de diagnóstico, línea «robot» (Ajustes → Informe de diagnóstico)"
+      placeholder: "CECOTECCRL350-1001"
+  - type: textarea
+    id: works
+    attributes:
+      label: "What works and what doesn't? / ¿Qué funciona y qué no?"
+      description: "Map, rooms, zones, schedules, dock… / Mapa, habitaciones, zonas, horarios, base…"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: "Diagnostic report / Informe de diagnóstico"
+      description: "Never post the Tuya local key / No publiques nunca la local key de Tuya"
+      render: text

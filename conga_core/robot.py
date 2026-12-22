@@ -17,10 +17,11 @@ import subprocess
 import threading
 import time
 
-from . import ws
+from . import jsonstore, ws
 from . import commands as cmd
 from . import map as cmap
 from .config import WS_MAGIC, RobotConfig, load_identity, real_mac, real_sn, save_identity
+from .net import enable_keepalive
 from .state import RobotState, WARN_MESSAGES
 
 
@@ -153,22 +154,15 @@ class RealRobot:
 
     def _remember_oneoff(self, orderid, add: bool):
         try:
-            try:
-                with open(self._oneoff_path(), encoding="utf-8") as f:
-                    ids = set(json.load(f))
-            except (OSError, ValueError):
-                ids = set()
+            ids = set(jsonstore.load(self._oneoff_path(), [], kind=list, log=self.log))
             (ids.add if add else ids.discard)(int(orderid))
-            with open(self._oneoff_path(), "w", encoding="utf-8") as f:
-                json.dump(sorted(ids), f)
+            jsonstore.save(self._oneoff_path(), sorted(ids), log=self.log)
         except Exception as e:
             self.log(f"  [robot] no se pudo apuntar el horario inmediato: {e}")
 
     def _purge_stale_oneoffs(self):
-        try:
-            with open(self._oneoff_path(), encoding="utf-8") as f:
-                ids = set(json.load(f))
-        except (OSError, ValueError):
+        ids = set(jsonstore.load(self._oneoff_path(), [], kind=list, log=self.log))
+        if not ids:
             return
         current = (self._oneoff or {}).get("orderid")
         for o in self.orders:
@@ -238,20 +232,65 @@ class RealRobot:
         s.bind(("0.0.0.0", self.cfg.listen_port))
         s.listen(5)
         self.log(f"[robot] servidor escuchando en 0.0.0.0:{self.cfg.listen_port}")
-        while True:
-            raw, addr = s.accept()
-            self.log(f"[robot] conexión desde {addr[0]}")
-            try:
-                tls = ctx.wrap_socket(raw, server_side=True)
-            except Exception as e:
-                self.log(f"  [robot] TLS error: {e}")
-                raw.close()
-                continue
-            threading.Thread(target=self._handle_conn, args=(tls,), daemon=True).start()
+        self._accept_loop(s, ctx)
 
-    def _handle_conn(self, tls):
+    def _accept_loop(self, s, ctx):
+        while True:
+            try:
+                raw, addr = s.accept()
+            except OSError as e:
+                if s.fileno() < 0:           # servidor cerrado
+                    return
+                self.log(f"  [robot] no se pudo aceptar una conexión: {e}")
+                time.sleep(1)
+                continue
+            self.log(f"[robot] conexión desde {addr[0]}")
+            threading.Thread(target=self._start_conn, args=(raw, ctx), daemon=True).start()
+
+    # tiempo para completar TLS + WebSocket. Una conexión que no manda nada (un escáner de puertos,
+    # un robot que se apaga justo al conectar) se corta al cumplirse
+    HANDSHAKE_S = 20
+
+    def _start_conn(self, raw, ctx):
+        """TLS en el hilo de la conexión: antes se hacía en el bucle que las acepta, y una conexión
+        que no decía nada dejaba esperando a todas las demás, incluida la del robot."""
+        enable_keepalive(raw)
         try:
-            if not self._handshake(tls):
+            tls = ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
+        except Exception as e:
+            self.log(f"  [robot] TLS error: {e}")
+            raw.close()
+            return
+        # con temporizador y no con settimeout(): al firmware del robot no le sienta bien un
+        # handshake con timeout (se quedaba colgado, ver cloud_stub.py)
+        timer = threading.Timer(self.HANDSHAKE_S, self._cut, args=(tls,))
+        timer.daemon = True
+        timer.start()
+        try:
+            tls.do_handshake()
+        except Exception as e:
+            timer.cancel()
+            self.log(f"  [robot] TLS error: {e}")
+            tls.close()
+            return
+        self._handle_conn(tls, timer)
+
+    @staticmethod
+    def _cut(tls):
+        """Corta la conexión por debajo de TLS: la lectura que estuviera esperando termina."""
+        try:
+            socket.socket.shutdown(tls, socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _handle_conn(self, tls, timer=None):
+        try:
+            try:
+                ok = self._handshake(tls)
+            finally:
+                if timer:
+                    timer.cancel()
+            if not ok:
                 tls.close()
                 return
             self.log("  [robot] conectado")
@@ -469,7 +508,7 @@ class RealRobot:
         comandos de la app (para depurar funciones aún no integradas)."""
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload or b"sweeper-map" in payload):
             try:
-                m = cmap.decode_map(payload)
+                m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
                 self.map = m
                 self.map_empty = False
                 self.pose = m.get("robot")
@@ -505,8 +544,7 @@ class RealRobot:
             d = parsed.get("data", {})
             if isinstance(d, dict):
                 try:
-                    self.state.update_from_report(d)
-                    self._notify()
+                    self._apply_report(d, query=False)
                 except Exception:
                     pass
             return
@@ -515,6 +553,16 @@ class RealRobot:
         ctrl = d.get("control") if isinstance(d, dict) else None
         if direction == "nube->robot" and isinstance(d, dict):
             self._note_planned(d)                     # limpieza por habitación lanzada desde la app
+            if ctrl == "set_mode" and d.get("type") in (0, 3):
+                self._pause_ts = 0.0                  # la app manda limpiar o volver a la base
+        if direction == "robot->nube" and ctrl == "status":   # estado del 6090 (ver _handle_msg)
+            try:
+                self._apply_report(d, query=False)
+            except Exception:
+                pass
+            return
+        if direction == "robot->nube" and ctrl == "noticeSaveMap":
+            self._parse_ack(d)                        # mapa nuevo sin guardar, como en local
         if not self._provisioned and isinstance(d, dict):
             self._capture({"did": d.get("did"), "userid": d.get("userid")})
         # las consultas (get*) solo valen como RESPUESTA del robot: la petición de la nube (p. ej.
@@ -726,7 +774,7 @@ class RealRobot:
             if not in_use:
                 return
             try:
-                m = cmap.decode_map(payload)
+                m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
                 cells = m.get("cells_b64")
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
                 with self._lock:
@@ -840,8 +888,9 @@ class RealRobot:
         ws.send(tls, json.dumps({"code": 0, "traceId": trace,
                 "service": service.split("?")[0], "result": True}))
 
-    def _apply_report(self, data: dict):
-        """Estado del robot: report_data, o to_bind con control=status (6090)."""
+    def _apply_report(self, data: dict, query: bool = True):
+        """Estado del robot: report_data, o to_bind con control=status (6090). `query=False` (modo
+        cloud): sin consultas propias, que las hace la app oficial."""
         prev = self.state.state
         self.state.update_from_report(data)
         # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
@@ -889,7 +938,8 @@ class RealRobot:
                 else:
                     self.log(f"  [robot] AVISO: faultCode={code} SIN traducir. Si sabes qué "
                              f"error muestra la app de Cecotec, repórtalo para el diccionario.")
-        self._query_startup()
+        if query:
+            self._query_startup()
         self._notify()
 
     def _parse_ack(self, data: dict):

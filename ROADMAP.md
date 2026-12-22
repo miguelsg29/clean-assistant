@@ -1,7 +1,7 @@
 # Clean Assistant — Roadmap
 
 Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de referencia:
-**v0.38.1**. (¿Sugerencias? Abre un [issue](https://github.com/miguelsg29/clean-assistant/issues).)
+**v0.39.0**. (¿Sugerencias? Abre un [issue](https://github.com/miguelsg29/clean-assistant/issues).)
 
 ---
 
@@ -54,6 +54,11 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   responder al robot con una identidad de ejemplo, «sin agua» = 0 en el 3890, horarios de la app
   oficial sin reescribir, autodiscovery solo si cambia, aviso de los ajustes que cambia el primer
   arranque.
+- **Contraseña opcional** para la web y la API (`UI_PASSWORD`, Docker). *(v0.38.2)*
+- **Limpiar una zona dibujada al momento** y **«Limpiar lo que toca»** (también en HA). *(v0.39)*
+- **Copias automáticas** e **informe de diagnóstico** sin datos privados. *(v0.39)*
+- **Datos a prueba de cortes de luz**: guardado de una vez y recuperación de la copia. *(v0.39)*
+- **CI que construye y arranca las dos imágenes** (Docker y add-on). *(v0.39)*
 
 ---
 
@@ -70,19 +75,19 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   oficial) y el **aviso 522 al terminar la limpieza completa sin mopa** en el 3890 Ultra.
 - **Historial de planos** (PR #33 de @D4n1984) y **confirmación de órdenes en `legacy`** (#35),
   pendientes de cambios.
-- **Limpiar una zona dibujada a demanda** (`set_area`), no solo habitaciones.
+- **Multi-robot en una instalación** (#48, @jguillen-lab), **en curso**: hechos la comprobación del
+  número de serie en el login, `MQTT_NODE` y el estado agrupado por robot.
+- **Zona dibujada desde HA** (hoy solo en la web) y confirmarla en más modelos.
 - **Ir a un punto en la gen. nueva** (hoy «Ir aquí» solo existe en `legacy`).
 - **Modos por habitación en la limpieza inmediata** (los botones sueltos usan el modo general).
 - **Orden de limpieza de las habitaciones** elegido por el usuario.
-- **«Limpiar lo que toca»**: limpiar solo las habitaciones que llevan más de N días sin limpiar,
-  usando el historial por habitación que ya guarda Clean Assistant (también como botón en HA).
 - **Fecha estimada de cambio de cada consumible** según el uso real.
 - **Nombre del robot escrito a mano para HA** (el de la app de Cecotec no llega en local).
 - **Exportar el historial** (CSV) y **el mapa como PNG** desde la web.
 
 ### Grandes (más trabajo, muy visibles)
 - **DNS integrado en el add-on** (mini-DNS) para no depender de AdGuard/Pi-hole: la mayor
-  barrera de instalación.
+  barrera de instalación. **Aplazado** por ahora.
 - **Estadísticas en el tiempo**: m² y tiempo por semana/mes, desgaste de consumibles, miniatura
   del mapa por limpieza.
 - **Gestión de mapas avanzada**: guardar, forzar que se rehaga, varios pisos (comandos del
@@ -95,15 +100,15 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
   restauración en un robot real).
 
 ### Robustez / adopción
-- **Página de diagnóstico**: log en vivo, últimas órdenes, estado de conexión, firmware.
+- **Diagnóstico, segunda parte**: registro en vivo y versión de firmware del robot.
 - **Estado «reconectando»** visible cuando el robot se cae.
 - **Más pruebas**: un mapa de RobEye inventado (la prueba actual usa una casa real y no se sube) y
-  pruebas de la app completa (zonas, horarios, borrado de mapas).
+  más pruebas de la app completa (horarios, borrado de un mapa concreto).
 - **Documentación/ayuda en la app** (tooltips, FAQ).
 - **awesome-home-assistant**: enviar el PR a partir del **18-ene-2027** (regla de 6 meses).
 
 ### A futuro (nice-to-have)
-- Multi-robot, contraseña opcional en la web, más temas.
+- Más temas para la web.
 
 ---
 
@@ -111,6 +116,7 @@ Ideas y trabajo pendiente para seguir mejorando Clean Assistant. Estado de refer
 
 | Prioridad | Ítems |
 |---|---|
-| **Alta** | DNS integrado · Zona dibujada |
-| **Media** | «Limpiar lo que toca» · Ir a un punto · Estadísticas en el tiempo · Fecha de consumibles |
-| **Baja** | Diagnóstico · más pruebas · orden de habitaciones · exportar · nice-to-have |
+| **Alta** | Multi-robot (en curso) · pausa y «Crear mapa» del 3890 |
+| **Media** | Ir a un punto · Estadísticas en el tiempo · Fecha de consumibles |
+| **Baja** | Más pruebas · orden de habitaciones · exportar · nice-to-have |
+| **Aplazado** | DNS integrado |
