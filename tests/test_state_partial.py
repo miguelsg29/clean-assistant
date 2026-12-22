@@ -23,7 +23,7 @@ assert s.state == "error" and s.fault == 999, s
 s.update_from_report({"workMode": 4, "chargeStatus": 0, "faultCode": 0})   # pausa del 3890
 assert s.state == "paused", s
 for wm, st in ((30, "cleaning"), (31, "paused"), (32, "returning"), (25, "cleaning"), (26, "paused"), (27, "returning"),
-               (20, "cleaning"), (38, "returning"), (35, "idle"), (29, "idle"), (23, "idle"), (40, "idle")):
+               (20, "cleaning"), (38, "returning"), (35, "idle"), (29, "idle"), (7, "cleaning"), (9, "paused"), (12, "returning"), (14, "idle"), (23, "idle"), (40, "idle")):
     s.update_from_report({"workMode": wm, "chargeStatus": 0, "faultCode": 0})
     assert s.state == st, (wm, s.state)
 print("OK estado parcial")

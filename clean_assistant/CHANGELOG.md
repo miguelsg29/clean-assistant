@@ -1,8 +1,15 @@
 # Changelog
 
+## 0.39.6
+- **Limpiar alrededor de uno o varios puntos** (pestaña Zonas), como el modo «Punto» de la app oficial: tocas el mapa
+  y el robot limpia unos 2 × 2 m alrededor de cada punto. En los Conga de nueva generación.
+- **La zona que se está limpiando se ve en el mapa** mientras dura «Limpiar una zona ahora».
+- **El icono del robot sigue la línea de su recorrido**, y la línea se va dibujando detrás de él. Antes saltaba en
+  recto hasta el final. El recorrido se actualiza cada 5 segundos.
+
 ## 0.39.5
-- **«Limpiar una zona ahora»: otro intento de que arranque en los Conga de nueva generación.** Con la 0.39.4 el 8090
-  seguía sin salir de la base. Faltaba pedirle, como hace la app oficial, que cargue el mapa activo para la zona.
+- **Arreglado: «Limpiar una zona ahora» ya arranca en los Conga de nueva generación** (comprobado en un 8090). Faltaba
+  pedirle, como hace la app oficial, que cargue el mapa activo para la zona.
 
 ## 0.39.4
 - **«Limpiar una zona ahora»: la zona se manda como lo hace la app oficial**, según una captura hecha con un Conga

@@ -458,6 +458,10 @@
         <div class="norobeye notuya">
           <p class="hint" style="margin:0 0 6px">Dibuja un rectángulo en el mapa y el robot limpia solo ahí. La zona no se guarda.</p>
           <div class="btnrow" style="margin:0 0 14px"><button class="btn zadd" data-kind="now">Limpiar una zona ahora</button></div>
+          <div class="nolegacy">
+            <p class="hint" style="margin:0 0 6px">O marca uno o varios puntos y el robot limpia unos 2 × 2 m alrededor de cada uno.</p>
+            <div class="btnrow" style="margin:0 0 14px"><button class="btn ghost zadd" data-kind="point">Marcar puntos</button><button class="btn" id="pointsGo" hidden></button></div>
+          </div>
         </div>
         <p class="hint" id="zoneHint">Elige un tipo y dibuja un rectángulo sobre el mapa.</p>
         <div id="zoneList"></div>
@@ -703,6 +707,10 @@
   // — v0.39: zona al momento, lo que toca, copias y diagnóstico —
   "¿Guardar el mapa nuevo? Pasa a ser el activo, sin los nombres de habitación, zonas ni horarios del que tenías (que se conserva en la lista). Si la casa no ha cambiado y el robot solo se ha desorientado, cancela y pulsa «Descartar».":{en:"Save the new map? It becomes the active one, without the room names, zones or schedules of your current map (which stays in the list). If your home hasn't changed and the robot just got lost, cancel and press \"Discard\".",pt:"Guardar o mapa novo? Passa a ser o ativo, sem os nomes das divisões, zonas nem horários do que tinha (que fica na lista). Se a casa não mudou e o robô apenas se desorientou, cancele e prima «Descartar».",fr:"Enregistrer la nouvelle carte ? Elle devient la carte active, sans les noms de pièces, zones ni horaires de l’ancienne (qui reste dans la liste). Si le logement n’a pas changé et que le robot s’est simplement perdu, annulez et appuyez sur « Ignorer ».",pl:"Zapisać nową mapę? Stanie się aktywna, bez nazw pomieszczeń, stref i harmonogramów dotychczasowej (która zostanie na liście). Jeśli mieszkanie się nie zmieniło, a robot tylko się zgubił, anuluj i naciśnij „Odrzuć”.",de:"Neue Karte speichern? Sie wird aktiv, ohne die Raumnamen, Zonen und Zeitpläne der bisherigen Karte (die in der Liste bleibt). Wenn sich die Wohnung nicht geändert hat und der Roboter nur die Orientierung verloren hat, brich ab und drücke „Verwerfen“.",it:"Salvare la nuova mappa? Diventa quella attiva, senza i nomi delle stanze, le zone e le programmazioni di quella attuale (che resta nell'elenco). Se la casa non è cambiata e il robot si è solo disorientato, annulla e premi «Scarta».",nl:"Nieuwe kaart opslaan? Die wordt actief, zonder de kamernamen, zones en schema's van je huidige kaart (die in de lijst blijft). Is je huis niet veranderd en was de robot alleen de weg kwijt, annuleer dan en druk op ‘Verwerpen’.",ca:"Desar el mapa nou? Passa a ser l'actiu, sense els noms d'habitació, zones ni horaris del que tenies (que es conserva a la llista). Si la casa no ha canviat i el robot només s'ha desorientat, cancel·la i prem «Descarta»."},
   "¿Guardar el mapa nuevo?":{en:"Save the new map?",pt:"Guardar o mapa novo?",fr:"Enregistrer la nouvelle carte ?",pl:"Zapisać nową mapę?",de:"Neue Karte speichern?",it:"Salvare la nuova mappa?",nl:"Nieuwe kaart opslaan?",ca:"Desar el mapa nou?"},
+  "O marca uno o varios puntos y el robot limpia unos 2 × 2 m alrededor de cada uno.":{en:"Or mark one or more points and the robot cleans about 2 × 2 m around each one.",pt:"Ou marca um ou vários pontos e o robô limpa cerca de 2 × 2 m à volta de cada um.",fr:"Ou marquez un ou plusieurs points et le robot nettoie environ 2 × 2 m autour de chacun.",pl:"Albo zaznacz jeden lub kilka punktów, a robot posprząta około 2 × 2 m wokół każdego.",de:"Oder markiere einen oder mehrere Punkte; der Roboter reinigt etwa 2 × 2 m um jeden davon.",it:"Oppure segna uno o più punti e il robot pulisce circa 2 × 2 m attorno a ciascuno.",nl:"Of markeer een of meer punten; de robot maakt ongeveer 2 × 2 m rond elk punt schoon.",ca:"O marca un o més punts i el robot neteja uns 2 × 2 m al voltant de cadascun."},
+  "Marcar puntos":{en:"Mark points",pt:"Marcar pontos",fr:"Marquer des points",pl:"Zaznacz punkty",de:"Punkte markieren",it:"Segna punti",nl:"Punten markeren",ca:"Marcar punts"},
+  "Limpiar los puntos ({n})":{en:"Clean the points ({n})",pt:"Limpar os pontos ({n})",fr:"Nettoyer les points ({n})",pl:"Posprzątaj punkty ({n})",de:"Punkte reinigen ({n})",it:"Pulisci i punti ({n})",nl:"Punten schoonmaken ({n})",ca:"Netejar els punts ({n})"},
+  "Toca el mapa para marcar puntos. Toca un punto para quitarlo.":{en:"Tap the map to mark points. Tap a point to remove it.",pt:"Toca no mapa para marcar pontos. Toca num ponto para o remover.",fr:"Touchez la carte pour marquer des points. Touchez un point pour le retirer.",pl:"Dotknij mapy, aby zaznaczyć punkty. Dotknij punktu, aby go usunąć.",de:"Tippe auf die Karte, um Punkte zu markieren. Tippe auf einen Punkt, um ihn zu entfernen.",it:"Tocca la mappa per segnare i punti. Tocca un punto per rimuoverlo.",nl:"Tik op de kaart om punten te markeren. Tik op een punt om het te verwijderen.",ca:"Toca el mapa per marcar punts. Toca un punt per treure'l."},
   "Limpiar una zona ahora":{en:"Clean an area now",pt:"Limpar uma zona agora",fr:"Nettoyer une zone maintenant",pl:"Posprzątaj strefę teraz",de:"Bereich jetzt reinigen",it:"Pulisci una zona ora",nl:"Nu een zone schoonmaken",ca:"Netejar una zona ara"},
   "Dibuja un rectángulo en el mapa y el robot limpia solo ahí. La zona no se guarda.":{en:"Draw a rectangle on the map and the robot cleans just there. The area isn't saved.",pt:"Desenhe um retângulo no mapa e o robô limpa só aí. A zona não é guardada.",fr:"Dessinez un rectangle sur le plan et le robot ne nettoie que là. La zone n’est pas enregistrée.",pl:"Narysuj prostokąt na mapie, a robot posprząta tylko tam. Strefa nie jest zapisywana.",de:"Zeichne ein Rechteck auf die Karte und der Roboter reinigt nur dort. Der Bereich wird nicht gespeichert.",it:"Disegna un rettangolo sulla mappa e il robot pulisce solo lì. La zona non viene salvata.",nl:"Teken een rechthoek op de kaart en de robot maakt alleen daar schoon. De zone wordt niet opgeslagen.",ca:"Dibuixa un rectangle al mapa i el robot neteja només allà. La zona no es desa."},
   "Zona a limpiar":{en:"Area to clean",pt:"Zona a limpar",fr:"Zone à nettoyer",pl:"Strefa do sprzątania",de:"Zu reinigender Bereich",it:"Zona da pulire",nl:"Schoon te maken zone",ca:"Zona a netejar"},
@@ -1212,6 +1220,7 @@
   var st={};                       // último estado del backend
   var MAP=null, CELLS=null, IDX={}; // mapa actual + rejilla real + id->indice
   var TRAIL=[];                     // traza del recorrido (puntos [x,y] en metros; se dibuja con worldToCell)
+  var DRAW_PTS=[];                  // puntos marcados para limpiar alrededor (metros)
   var ZONES=[], drawKind=null, drawStart=null, drawRect=null, moveZoneId=null;
   var ZK={nogo:{c:'--critical',l:'Prohibida'},nomop:{c:'--water',l:'Sin fregona'},
           clean:{c:'--accent',l:'Limpieza'},clean2:{c:'--accent',l:'Limpieza x2'},
@@ -1742,6 +1751,8 @@
       default: ctx.setTransform(sx,0,0,1,ex,0);
     }
   }
+  function zoneSig(){ return JSON.stringify([(st&&st.zone_now)||0,(st&&st.points_now)||0]); }
+  var ZONE_SHOWN='';                // zona en marcha ya pintada en el mapa
   function renderRealMap(){
     if(!MAP||MAP.sample||!CELLS)return;
     // escala por densidad de pantalla (retina): más píxeles reales -> texto nítido, no pixelado
@@ -1798,6 +1809,22 @@
         labels.push({x:cx/z.points.length, y:cy/z.points.length, text:z.name, fill:col,
                      size:Math.max(9,Math.round(scale*3.4)), weight:600, halo:Math.max(2,scale)});
     });
+    // zona que se está limpiando ahora (no está guardada): contorno continuo mientras dura
+    if(st&&st.zone_now&&st.zone_now.length>2){
+      var zc=cssVar('--accent'), zx=0, zy=1e9;
+      ctx.beginPath(); st.zone_now.forEach(function(p,i){ var c=worldToCell(p[0],p[1]),vp=s2v(c[0],c[1]),X=vp[0]*scale,Y=vp[1]*scale;
+        zx+=X/st.zone_now.length; zy=Math.min(zy,Y); i?ctx.lineTo(X,Y):ctx.moveTo(X,Y); });
+      ctx.closePath(); ctx.fillStyle=zc; ctx.globalAlpha=0.18; ctx.fill(); ctx.globalAlpha=1;
+      ctx.strokeStyle=zc; ctx.lineWidth=Math.max(2,scale*0.9); ctx.setLineDash([]); ctx.stroke();
+    }
+    ZONE_SHOWN=zoneSig();
+    // puntos (marcándolos o limpiándolos): punto numerado y su cuadro de 2 × 2 m
+    (DRAW_PTS.length?DRAW_PTS:((st&&st.points_now)||[])).forEach(function(p,i){
+      var pc=cssVar('--accent'), c=worldToCell(p[0],p[1]), v=s2v(c[0],c[1]), PX=v[0]*scale, PY=v[1]*scale, half=scale/MAP.world.res;
+      ctx.fillStyle=pc; ctx.globalAlpha=0.18; ctx.fillRect(PX-half,PY-half,2*half,2*half); ctx.globalAlpha=1;
+      ctx.strokeStyle=pc; ctx.lineWidth=Math.max(2,scale*0.9); ctx.setLineDash([]); ctx.strokeRect(PX-half,PY-half,2*half,2*half);
+      labels.push({x:PX, y:PY, text:String(i+1), fill:pc, size:Math.max(11,Math.round(scale*4)), weight:700, halo:Math.max(2,scale)});
+    });
     // zona seleccionada para editar: contorno resaltado + tiradores (esquinas + rotación)
     if(editZone&&editZone._cells){
       var ec=editZone._cells, acc=cssVar('--accent');
@@ -1816,7 +1843,7 @@
     });
     renderMapLabels(labels, cv.width, cv.height);
     // rectángulo en curso de dibujo (4 esquinas transformadas -> bounding box en vista)
-    if(drawRect&&drawKind){ var a=drawRect[0],b=drawRect[1], dcol=cssVar(ZK[drawKind].c),
+    if(drawRect&&drawKind&&drawKind!=='point'){ var a=drawRect[0],b=drawRect[1], dcol=cssVar(ZK[drawKind].c),
         corners=[[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]], xs=[], ys=[];
       corners.forEach(function(c){ var vp=s2v(c[0],c[1]); xs.push(vp[0]*scale); ys.push(vp[1]*scale); });
       var X=Math.min.apply(null,xs),Y=Math.min.apply(null,ys),W2=Math.max.apply(null,xs)-X,H2=Math.max.apply(null,ys)-Y;
@@ -1861,6 +1888,8 @@
       });
   }
   // ---- robot en vivo: capa superpuesta con posición animada ----
+  // RBT_WAY: puntos (en celdas) que el icono aún tiene que recorrer; RBT_CUT: puntos de TRAIL ya pintados
+  var RBT_WAY=null, RBT_LEN=0, RBT_CUT=null;
   var SCALE=1, RBT=null, RBT_T=null, RBT_FROM=null, RBT_START=0, RBT_DUR=0, RBT_LAST_T=0, RBT_GAP=0, rbtRAF=0;
   function sizeOverlay(){
     var b=document.getElementById('mapCanvas'), o=document.getElementById('robotCanvas');
@@ -1872,26 +1901,55 @@
   // que se ve a tirones. En vez de eso, en cuanto llega un dato real nuevo deslizamos en linea
   // recta desde donde esta AHORA el punto en pantalla (RBT_FROM) hasta el nuevo dato (RBT_T),
   // repartiendo el movimiento a lo largo del MISMO intervalo que tardo en llegar este dato desde
-  // el anterior (RBT_DUR) -- así, si el robot informa cada ~10s, el punto tarda esos mismos ~10s
+  // el anterior (RBT_DUR). Con cada dato puede llegar también el camino que hizo (TRAIL): entonces no
+  // va en linea recta, sino por ese camino, y la linea se va pintando por detras del icono -- así, si el robot informa cada ~10s, el punto tarda esos mismos ~10s
   // en recorrer la distancia, terminando justo sobre cuando se espera el siguiente dato real, en
   // vez de saltar de golpe. Con tope [0.4s, 20s] por si el intervalo observado es atipico.
+  // Puntos que faltan desde `from` hasta `to` siguiendo `trail` (todo en celdas). Se busca por dónde va
+  // el icono solo en el tramo final: el robot pasa muchas veces por el mismo sitio.
+  function wayAlong(trail, from, to, recent){
+    var n=trail.length, best=-1, bd=1e9;
+    for(var i=Math.max(0,n-recent);i<n;i++){ var d=Math.hypot(trail[i][0]-from.x,trail[i][1]-from.y); if(d<bd-0.01){ bd=d; best=i; } }
+    if(best<0||bd>20) return {cut:n, way:[[to.x,to.y]]};        // el camino no pasa por aquí: recto
+    var way=trail.slice(best+1), l=way[way.length-1];
+    if(!l||Math.hypot(l[0]-to.x,l[1]-to.y)>0.01) way=way.concat([[to.x,to.y]]);
+    return {cut:best+1, way:way};
+  }
+  function wayPoint(from, way, dist){      // punto a `dist` del principio, y cuántos puntos quedan atrás
+    var x=from.x, y=from.y;
+    for(var i=0;i<way.length;i++){ var d=Math.hypot(way[i][0]-x,way[i][1]-y);
+      if(d>dist){ var f=dist/d; return {x:x+(way[i][0]-x)*f, y:y+(way[i][1]-y)*f, passed:i}; }
+      dist-=d; x=way[i][0]; y=way[i][1]; }
+    return {x:x, y:y, passed:way.length};
+  }
+  function wayLength(from, way){ var x=from.x,y=from.y,s=0; way.forEach(function(p){ s+=Math.hypot(p[0]-x,p[1]-y); x=p[0]; y=p[1]; }); return s; }
+  var RBT_TN=0, RBT_PASS=0;
+  function planWay(){
+    var tr=(TRAIL&&MAP&&MAP.world&&MAP.bbox)?TRAIL.map(function(p){return worldToCell(p[0],p[1]);}):[];
+    var left=RBT_WAY?RBT_WAY.length:0, w=wayAlong(tr,RBT,RBT_T,Math.max(40,3*(Math.max(0,tr.length-RBT_TN)+left)));
+    RBT_TN=tr.length; RBT_FROM={x:RBT.x,y:RBT.y}; RBT_WAY=w.way; RBT_CUT=w.cut; RBT_LEN=wayLength(RBT_FROM,w.way);
+  }
   function setRobotTarget(pose, snap){
-    if(!pose||pose.x==null){ RBT_T=null; RBT_FROM=null; return; }
+    if(!pose||pose.x==null){ RBT_T=null; RBT_FROM=null; RBT_WAY=null; RBT_CUT=null; return; }
     var now=performance.now();
     // el refresco del mapa repite la misma pose: no reiniciar el deslizamiento (aceleraba de golpe)
-    if(!snap&&RBT&&RBT_T&&RBT_T.x===pose.x&&RBT_T.y===pose.y) return;
+    if(!snap&&RBT&&RBT_T&&RBT_T.x===pose.x&&RBT_T.y===pose.y){
+      if(RBT_FROM&&TRAIL.length!==RBT_TN){   // misma posición, pero ha llegado su camino: ir por él en lo que quede
+        var left=Math.max(400,RBT_DUR-(now-RBT_START)); planWay(); RBT_START=now; RBT_DUR=left; startRbt(); }
+      return; }
     if(snap||!RBT){
       RBT={x:pose.x,y:pose.y}; RBT_T={x:pose.x,y:pose.y};
-      RBT_FROM=null; RBT_LAST_T=now;
+      RBT_FROM=null; RBT_WAY=null; RBT_CUT=null; RBT_TN=TRAIL.length; RBT_LAST_T=now;
     } else {
-      RBT_FROM={x:RBT.x,y:RBT.y};              // donde esta ahora en pantalla
       RBT_T={x:pose.x,y:pose.y};
+      planWay();                               // desde donde esta ahora en pantalla
       RBT_START=now;
       // duración = intervalo real entre poses; tras un parón (más de 20 s sin poses) se usa el último
       // intervalo normal (o 1,5 s si aún no hay): si no, el primer movimiento se arrastraba 20 s
       var gap=now-RBT_LAST_T;
-      if(gap<=20000) RBT_GAP=gap;
-      RBT_DUR=Math.max(400,gap<=20000?gap:(RBT_GAP||1500));
+      // (a veces llegan dos seguidas, posición y camino: no por eso tiene que correr)
+      if(gap<=20000) RBT_GAP=Math.max(gap,RBT_GAP*0.7);
+      RBT_DUR=Math.max(400,RBT_GAP||1500);
       RBT_LAST_T=now;
     }
     startRbt();
@@ -1902,9 +1960,9 @@
     var moving=false;
     if(RBT&&RBT_T&&RBT_FROM){
       var frac=RBT_DUR>0 ? Math.min(1,(performance.now()-RBT_START)/RBT_DUR) : 1;
-      RBT.x=RBT_FROM.x+(RBT_T.x-RBT_FROM.x)*frac;
-      RBT.y=RBT_FROM.y+(RBT_T.y-RBT_FROM.y)*frac;
-      if(frac<1) moving=true; else RBT_FROM=null;   // asentado: no vuelve a interpolar hasta el proximo dato real
+      var wp=wayPoint(RBT_FROM,RBT_WAY||[[RBT_T.x,RBT_T.y]],RBT_LEN*frac);
+      RBT.x=wp.x; RBT.y=wp.y; RBT_PASS=wp.passed;
+      if(frac<1) moving=true; else { RBT.x=RBT_T.x; RBT.y=RBT_T.y; RBT_FROM=null; RBT_WAY=null; RBT_CUT=null; }   // asentado: no vuelve a interpolar hasta el proximo dato real
     }
     drawRobot();
     if(moving||document.body.classList.contains('cleaning')) startRbt();
@@ -1919,8 +1977,11 @@
       ctx.save(); ctx.strokeStyle=acc; ctx.globalAlpha=0.45;
       ctx.lineWidth=Math.max(1.2,SCALE*0.8); ctx.lineCap='round'; ctx.lineJoin='round';
       ctx.beginPath();
-      for(var ti=0;ti<TRAIL.length;ti++){ var tc=worldToCell(TRAIL[ti][0],TRAIL[ti][1]), tv=s2v(tc[0],tc[1]);
+      // mientras el icono se mueve, la línea llega hasta él; el resto del camino aparece según avanza
+      var tn=RBT_CUT==null?TRAIL.length:Math.min(TRAIL.length,RBT_CUT+RBT_PASS);
+      for(var ti=0;ti<tn;ti++){ var tc=worldToCell(TRAIL[ti][0],TRAIL[ti][1]), tv=s2v(tc[0],tc[1]);
         if(ti)ctx.lineTo(tv[0]*SCALE,tv[1]*SCALE); else ctx.moveTo(tv[0]*SCALE,tv[1]*SCALE); }
+      if(RBT_CUT!=null&&tn&&RBT){ var th=s2v(RBT.x,RBT.y); ctx.lineTo(th[0]*SCALE,th[1]*SCALE); }
       ctx.stroke(); ctx.globalAlpha=1; ctx.restore();
     }
     // base de carga (campo 7): icono de casa/base
@@ -2142,9 +2203,23 @@
     drawKind=kind;
     document.querySelectorAll('.zadd').forEach(function(b){b.classList.toggle('arming',b===btn);});
     var h=document.getElementById('zoneHint');
+    if(kind==='point'){ if(h){ h.classList.add('armed'); h.textContent=t('Toca el mapa para marcar puntos. Toca un punto para quitarlo.'); } return; }
     if(h){ h.classList.add('armed'); h.textContent=t('✏️ Dibuja un rectángulo de "{k}" sobre el mapa (pulsa el botón otra vez para cancelar).',{k:t(ZK[kind].l)}); }
   }
-  function exitDraw(){ drawKind=null; drawStart=null; drawRect=null; moveZoneId=null;
+  function pointsBtn(){ var b=document.getElementById('pointsGo'); b.hidden=!DRAW_PTS.length; b.textContent=t('Limpiar los puntos ({n})',{n:DRAW_PTS.length}); }
+  function tapPoint(cell){
+    var w=cellToWorld(cell[0],cell[1]), hit=-1;
+    DRAW_PTS.forEach(function(p,i){ if(Math.hypot(p[0]-w[0],p[1]-w[1])<0.4) hit=i; });
+    if(hit>=0) DRAW_PTS.splice(hit,1); else if(DRAW_PTS.length<10) DRAW_PTS.push(w);
+    pointsBtn(); renderRealMap();
+  }
+  document.getElementById('pointsGo').addEventListener('click',function(){
+    var pts=DRAW_PTS.slice(); if(!pts.length) return;
+    exitDraw(); renderRealMap();
+    api('clean_points',{points:pts}).then(function(r){
+      if(!r.ok||(r.result&&r.result.ok===false)) uiAlert(t('No se pudo iniciar la limpieza.')); });
+  });
+  function exitDraw(){ if(DRAW_PTS.length){ DRAW_PTS=[]; if(MAP&&!MAP.sample)renderRealMap(); } pointsBtn(); drawKind=null; drawStart=null; drawRect=null; moveZoneId=null;
     document.querySelectorAll('.zadd').forEach(function(b){b.classList.remove('arming');});
     var h=document.getElementById('zoneHint'); if(h){ h.classList.remove('armed'); h.textContent=t('Elige un tipo y dibuja un rectángulo sobre el mapa.'); } }
   function enterMoveZone(z){
@@ -2223,6 +2298,7 @@
       applyZoom(); e.preventDefault(); return;
     }
     if(editDrag){ _applyDrag(evtCell(e)); return; }
+    if(drawKind==='point') return;
     if(drawKind&&drawStart){ drawRect=[drawStart,evtCell(e)]; renderRealMap(); return; }
     if(roomEdit==='split'&&splitStart){ drawRect=[splitStart,evtCell(e)]; renderRealMap(); return; }
     if(_pan){
@@ -2251,6 +2327,7 @@
       } else { roomEditHint(t('Dibuja una línea que CRUCE la habitación (puede salirse por los bordes).')); renderRealMap(); }
       return;
     }
+    if(drawKind==='point'&&drawStart){ drawStart=null; drawRect=null; tapPoint(evtCell(e)); return; }
     if(drawKind&&drawStart){
       var end=evtCell(e), x0=Math.min(drawStart[0],end[0]),y0=Math.min(drawStart[1],end[1]),
           x1=Math.max(drawStart[0],end[0]),y1=Math.max(drawStart[1],end[1]), kind=drawKind;
@@ -2875,6 +2952,7 @@
     var ws=new WebSocket(proto+'://'+location.host+BASE+'ws');
     ws.onmessage=function(ev){var m=JSON.parse(ev.data);
       if(m.type==='state'){st=m.state;render();
+        if(MAP&&!MAP.sample&&zoneSig()!==ZONE_SHOWN) renderRealMap();
         if(st.firstrun_notice && !window._frShown){ window._frShown=true;   // aviso único del 1er arranque (#14)
           uiAlert(t('Al configurarse, Clean Assistant ha cambiado dos ajustes del robot: ha desactivado las actualizaciones automáticas (para que una actualización no rompa el control local) y ha puesto el vaciado de la base después de cada limpieza. Puedes cambiar los dos en Ajustes.'),
                   t('Ajustes cambiados en el robot')).then(function(){

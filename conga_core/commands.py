@@ -107,6 +107,16 @@ def pause_area():
     return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 2}
 
 
+WORKMODE_POINT = 14      # modo Punto elegido, esperando los puntos
+
+
+def clean_points(points, map_id: int, ctrl: int = 1):
+    """Modo «Punto» de la app: limpia unos 2 x 2 m alrededor de cada punto (metros). ctrl: 1 iniciar o
+    reanudar, 2 pausar; siempre con la lista entera (captura de la app con un 8090, dic 2026)."""
+    return {"control": "set_mult_navigation", "ctrl_value": ctrl, "mapid": int(map_id),
+            "robotRoute": [{"x": float(x), "y": float(y)} for x, y in points]}
+
+
 def direct(direction: int, angle: int = 0):
     return {"control": "set_direct", "direction": int(direction), "angle": angle}
 

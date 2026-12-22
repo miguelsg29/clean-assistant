@@ -49,6 +49,11 @@ r._apply_report({"workMode": 31, "chargeStatus": 0}); r.command(cmd.resume())
 assert sent == [cmd.pause_area(), cmd.start_area()], sent
 r._apply_report({"workMode": 37, "chargeStatus": 0}); sent.clear(); r.command(cmd.resume())
 assert sent == [cmd.resume()], sent
+# limpiando puntos (7) hay que repetir la lista, con 2 para pausar y 1 para reanudar
+P = cmd.clean_points([(1, 2), (3, 4)], 77)
+r.command(P); r._apply_report({"workMode": 7, "chargeStatus": 0}); sent.clear(); r.command(cmd.pause())
+r._apply_report({"workMode": 9, "chargeStatus": 0}); r.command(cmd.resume())
+assert sent == [dict(P, ctrl_value=2), P], sent
 # acuses: hora y resultado; los rechazos salen en el registro
 log = []; r.log = log.append
 r._parse_ack({"control": "set_area", "result": 0}); r._parse_ack({"control": "set_mode", "result": 3})

@@ -601,6 +601,9 @@ def _state_dict():
     pintar el Modo/Succión/Agua/Mopa realmente activos en vez de asumir los de fábrica."""
     d = ctx.robot.state.to_dict()
     d["prefs"] = {k: ctx.mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}
+    z = ctx.zone_clean or {}                 # zona dibujada, o puntos, que se están limpiando
+    d["zone_now"] = z.get("points") if z.get("kind") == "clean_zone" else None
+    d["points_now"] = z.get("points") if z.get("kind") == "clean_points" else None
     d["firstrun_notice"] = ctx.first_run["notice"]
     return d
 # mqtt.ha_notify_provider se asigna más abajo, junto a _on_mqtt_connectivity_change (necesita
@@ -763,6 +766,39 @@ async def _start_zone(control: dict) -> dict:
         return {"unsupported": True, "error": error}
 
 
+def _clean_points_control(p: dict) -> dict:
+    """Limpiar AHORA alrededor de unos puntos marcados en el mapa (metros)."""
+    if LOCAL_API or LEGACY:
+        raise ValueError("este robot no admite limpiar por puntos")
+    pts = [(float(x), float(y)) for x, y in p["points"]]
+    if not 1 <= len(pts) <= 10 or not all(math.isfinite(v) for pt in pts for v in pt):
+        raise ValueError("puntos no válidos")
+    if not _active_map():
+        raise ValueError("el robot no tiene un mapa guardado")
+    return cmd.clean_points(pts, _map_head_id())
+
+
+async def _start_points(control: dict) -> dict:
+    """Como la app oficial: get_map(mapa, 3) pone el modo Punto (workMode 14) y la lista de puntos ya
+    arranca (7). Se comprueba que arranca; si no, se avisa."""
+    r = ctx.robot
+    wm = lambda: r.state.work_mode
+    async with _zone_busy:
+        for _ in range(AREA_TRIES):
+            r.command(cmd.get_map(control["mapid"], cmd.MAP_MASK_POINT))
+            if not await _until(lambda: wm() == cmd.WORKMODE_POINT, AREA_WAIT_S):
+                continue
+            await asyncio.sleep(min(AREA_SETTLE_S, AREA_WAIT_S))
+            res = r.command(control)
+            await _until(lambda: wm() != cmd.WORKMODE_POINT, AREA_WAIT_S)
+            if wm() in (7, 9, 12) or r.state.state in ("cleaning", "paused", "returning"):
+                print(f"[zonas] limpieza por puntos en marcha (workMode {wm()})")
+                return res
+        print(f"[zonas] el robot no ha arrancado los puntos (workMode {wm()}, fallo {r.state.fault})")
+        r.command(cmd.select_mode(ctx.mqtt.prefs.get("mode") or "Auto"))
+        return {"unsupported": True, "error": "el robot no ha arrancado los puntos"}
+
+
 # ------- acción de la interfaz -> objeto `control` del robot -------
 def build(action: str, p: dict):
     if action == "start":        return cmd.start()
@@ -775,6 +811,7 @@ def build(action: str, p: dict):
     if action == "clean_rooms":  return cmd.clean_rooms(p["rooms"], p.get("twice", False))
     if action == "clean_all":    return cmd.start()
     if action == "clean_zone":   return _clean_zone_control(p)
+    if action == "clean_points": return _clean_points_control(p)
     if action == "mode":         return cmd.select_mode(p["value"])
     if action == "fan":          return cmd.fan(p["value"])
     if action == "water":        return cmd.water(p["value"])
@@ -1294,7 +1331,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.5", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.6", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -1482,12 +1519,12 @@ async def post_command(payload: dict):
         return {"ok": False, "error": str(e)}
     if action == "pending_map" and payload.get("save"):
         backups.make("mapa")                 # el mapa nuevo pasa a ser el activo: copia de lo que había
-    if action in ("start", "clean_rooms", "clean_all", "clean_zone"):
+    if action in ("start", "clean_rooms", "clean_all", "clean_zone", "clean_points"):
         _resend_zones_and_prefs()
-    if action == "clean_zone" and not LEGACY:
+    if action in ("clean_zone", "clean_points") and not LEGACY:
         if _zone_busy.locked() or ctx.robot.state.state not in ("docked", "idle"):
             return {"ok": False, "error": "el robot está ocupado"}
-        result = await _start_zone(control)
+        result = await (_start_zone if action == "clean_zone" else _start_points)(control)
     else:
         result = ctx.robot.command(control)
     if isinstance(result, dict) and result.get("unsupported"):
@@ -1495,10 +1532,11 @@ async def post_command(payload: dict):
         # estado local ni en lo publicado en HA), para que la interfaz no muestre un valor que
         # el robot nunca recibió
         return {"ok": False, "error": result.get("error"), "sent": control}
-    if action in ("start", "clean_rooms", "clean_all", "clean_zone"):   # lanzada desde CA -> "manual"
+    if action in ("start", "clean_rooms", "clean_all", "clean_zone", "clean_points"):   # lanzada desde CA -> "manual"
         ctx.clean_trigger["ts"] = time.time()
         ctx.clean_trigger["rooms"] = payload.get("rooms", [])
-        ctx.zone_clean = {"ts": time.time(), "started": False} if action == "clean_zone" else None
+        ctx.zone_clean = {"ts": time.time(), "started": False, "kind": action, "points": [
+            [float(x), float(y)] for x, y in payload["points"]]} if action in ("clean_zone", "clean_points") else None
     if action == "pending_map" and payload.get("save"):
         _request_map(3.0)                    # ya no es temporal: volver a leerlo, con sus habitaciones
     _optimistic_state(action, payload)

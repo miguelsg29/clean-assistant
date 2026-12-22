@@ -83,8 +83,12 @@ class RealRobot:
             self._pause_ts = time.time()         # ver _apply_report: pausa que acaba «volviendo»
             if self.state.work_mode == 30:       # limpiando una zona: la pausa es la de ese modo
                 control = cmd.pause_area()
+            elif self.state.work_mode == 7 and self._points:      # limpiando puntos: ídem
+                control = dict(self._points, ctrl_value=2)
         elif control == cmd.resume() and self.state.work_mode == 31:
             control = cmd.start_area()
+        elif control == cmd.resume() and self.state.work_mode == 9 and self._points:
+            control = dict(self._points, ctrl_value=1)
         elif control.get("control") == "set_mode" and control.get("type") in (0, 3):
             self._pause_ts = 0.0
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
@@ -135,8 +139,9 @@ class RealRobot:
         return self.state
 
     WATCH_S = 60
-    PATH_S = 15
+    PATH_S = 5
     _path_ask = 0.0
+    _points = None             # última limpieza por puntos (set_mult_navigation)
     _path_seen = 0.0
 
     def _keep_watching(self):
@@ -161,6 +166,9 @@ class RealRobot:
         modelos (3890 Ultra, #30) no informan cleaning_roomId: sin esto la actividad guardaba la
         limpieza como «toda la casa» y el sensor de habitación actual no cambiaba."""
         c = control.get("control")
+        if c == "set_mult_navigation" and control.get("robotRoute"):   # para pausar/reanudar (también si
+            self._points = {k: control.get(k) for k in                 # la lanzó la app oficial)
+                            ("control", "ctrl_value", "mapid", "robotRoute")}
         ids = []
         if c == "setRoomClean" and control.get("ctrlValue") == 1:
             ids = control.get("roomsID") or []

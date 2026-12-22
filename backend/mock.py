@@ -66,8 +66,15 @@ class MockRobot:
             # solo vale si antes se cargó ese mapa en modo Área (capturas del 8090)
             self._zone = getattr(self, "_area_map", None) == control.get("map_head_id")
             st.work_mode = 35
-        elif c == "get_map" and control.get("mask") in (2, 5):
-            st.work_mode = 35 if control["mask"] == 2 else 0
+        elif c == "set_mult_navigation":
+            if control["ctrl_value"] == 1 and st.work_mode in (14, 9):
+                st.work_mode = 7
+                self._go("cleaning")
+            elif control["ctrl_value"] == 2 and st.work_mode == 7:
+                st.work_mode = 9
+                self._go("paused")
+        elif c == "get_map" and control.get("mask") in (2, 3, 5):
+            st.work_mode = {2: 35, 3: 14, 5: 0}[control["mask"]]
             self._area_map = control["mapid"] if control["mask"] == 2 else None
         elif c == "setRoomClean":
             self._go("cleaning")

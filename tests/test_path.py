@@ -58,7 +58,7 @@ assert "no lo trae" in logs[-1] and r.trail[-1] == [4.0, 3.0]
 print("OK el recorrido del robot se usa solo si cuadra")
 
 r.tick(); r.tick(); assert sent == ["lock_device", "get_map"], sent
-r._path_ask -= 16; r.tick(); assert sent[2:] == ["get_map"], sent
+r._path_ask -= r.PATH_S + 1; r.tick(); assert sent[2:] == ["get_map"], sent
 r._watch_ts -= 61; r.tick(); assert sent[3:] == ["lock_device"], sent
 r.state.state = "docked"; r.tick(); assert len(sent) == 4
 r.state.state, r.link = "cleaning", "cloud"; r.tick(); assert len(sent) == 4, "en cloud ya está la app"

@@ -43,6 +43,7 @@ modes = lambda: [(x["type"], x["value"]) for x in sent if x["control"] == "set_m
 assert kinds() == ["set_mode", "get_map", "get_map", "set_area", "set_mode"] and modes() == [(6, 4), (6, 1)], sent
 assert [(x["mapid"], x["mask"]) for x in sent if x["control"] == "get_map"] == [(MID, 5), (MID, 2)], sent
 assert c.robot.state.work_mode == 30
+assert A._state_dict()["zone_now"] == SQ, "se dibuja mientras limpia"
 assert c.robot.state.state == "cleaning"
 assert run(A.post_command({"action": "clean_zone", "points": SQ}))["ok"] is False, "ocupado"
 z = sent[3]
@@ -91,8 +92,27 @@ c.robot.state.state = "cleaning"; A._track_session(); A._restore_areas_step()
 assert c.session["zone"] is True
 c.session["area"], c.session["time"] = 2.0, 5
 c.robot.state.state = "docked"; e = A._track_session(); A._restore_areas_step(); A._restore_areas_step()
+assert A._state_dict()["zone_now"] is None
 assert e["zone"] is True and kinds() == ["set_mode", "set_area"] and sent[1]["area_type"] == 2 and modes() == [(0, 4)], sent
 print("OK zona al momento, y se reponen las guardadas")
+
+# --- limpiar alrededor de puntos
+c.zone_clean, c.session = None, None
+c.robot.state.state, c.robot.state.work_mode = "docked", 0
+sent.clear(); r = run(A.post_command({"action": "clean_points", "points": [[1, 1], [1.5, 5]]}))
+assert r["ok"] and kinds() == ["get_map", "set_mult_navigation"], (r, sent)
+assert (sent[0]["mapid"], sent[0]["mask"]) == (MID, 3) and c.robot.state.state == "cleaning"
+assert sent[1] == {"control": "set_mult_navigation", "ctrl_value": 1, "mapid": MID,
+                   "robotRoute": [{"x": 1.0, "y": 1.0}, {"x": 1.5, "y": 5.0}]}, sent
+assert A._state_dict()["points_now"] == [[1, 1], [1.5, 5]] and A._state_dict()["zone_now"] is None
+c.robot.state.state = "docked"
+for bad in ({}, {"points": []}, {"points": [[0, 0]] * 11}, {"points": [[0, float("inf")]]}):
+    assert run(A.post_command({"action": "clean_points", **bad}))["ok"] is False, bad
+c.robot.command = lambda x: (sent.append(x), {"result": 0})[1]; c.robot.state.work_mode = 0; sent.clear()
+assert run(A.post_command({"action": "clean_points", "points": [[1, 1]]}))["ok"] is False
+assert "set_mult_navigation" not in kinds() and modes() == [(0, 4)], sent
+c.robot.command, c.zone_clean = ok_cmd, None
+print("OK limpiar por puntos")
 
 # --- lo que toca
 c.robot.map = {"bbox": [0, 0, 30, 20], "rooms": [{"id": 10, "name": "Sala", "named": True}, {"id": 11, "name": "Baño", "named": True},
