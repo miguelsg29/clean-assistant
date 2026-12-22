@@ -184,7 +184,7 @@ class RealRobot:
     ONEOFF_FILE = "oneoff_orders.json"
 
     def _oneoff_path(self):
-        return os.path.join(os.environ.get("DATA_DIR", "."), self.ONEOFF_FILE)
+        return os.path.join(self.cfg.data_dir, self.ONEOFF_FILE)
 
     def _remember_oneoff(self, orderid, add: bool):
         try:
@@ -445,9 +445,9 @@ class RealRobot:
         con los IDs puestos a mano, crearlo haría que dejaran de mandar los de la configuración."""
         self.cfg.apply_identity(ident)
         self.log(f"  [robot] dato aprendido del propio robot en el login: {ident}")
-        saved = load_identity()
+        saved = load_identity(self.cfg.identity_path)
         if str(saved.get("did")) == str(self.cfg.did):
-            save_identity({**saved, **ident})
+            save_identity({**saved, **ident}, self.cfg.identity_path)
 
     # ---------------- modo cloud (pasarela robot <-> nube real) ----------------
     _NOISE = ("heart-beat", "report_data", "info_report", "get_notice_config",
