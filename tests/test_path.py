@@ -53,12 +53,13 @@ feed(path=P[:2], robot=(3.0, 3.0))                 # trozo suelto: se queda la t
 assert r.trail == [list(p) for p in P] + [[3.0, 3.0]]
 feed(path=[(9.0, 9.0)] * 9, robot=(3.5, 3.0))      # no acaba donde está el robot
 assert r.trail[-1] == [3.5, 3.0] and len(r.trail) == 6
-r._path_log = 0; feed(robot=(4.0, 3.0))
+r._path_log = r._path_seen = 0; feed(robot=(4.0, 3.0))
 assert "no lo trae" in logs[-1] and r.trail[-1] == [4.0, 3.0]
 print("OK el recorrido del robot se usa solo si cuadra")
 
-r.tick(); r.tick(); assert sent == ["lock_device"], sent
-r._watch_ts -= 61; r.tick(); assert sent == ["lock_device"] * 2
-r.state.state = "docked"; r.tick(); assert len(sent) == 2
-r.state.state, r.link = "cleaning", "cloud"; r.tick(); assert len(sent) == 2, "en cloud ya está la app"
+r.tick(); r.tick(); assert sent == ["lock_device", "get_map"], sent
+r._path_ask -= 16; r.tick(); assert sent[2:] == ["get_map"], sent
+r._watch_ts -= 61; r.tick(); assert sent[3:] == ["lock_device"], sent
+r.state.state = "docked"; r.tick(); assert len(sent) == 4
+r.state.state, r.link = "cleaning", "cloud"; r.tick(); assert len(sent) == 4, "en cloud ya está la app"
 print("OK lock_device cada minuto mientras limpia")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.4
+- **«Limpiar una zona ahora»: la zona se manda como lo hace la app oficial**, según una captura hecha con un Conga
+  8090. Con la 0.39.3 el robot la aceptaba pero no salía de la base.
+- **Recorrido en el mapa:** mientras limpia, se le pide al robot su camino completo cada 15 segundos y se dibuja ese,
+  en vez de unir con rectas unas pocas posiciones. Si tu modelo no lo manda, se sigue viendo como antes.
+
 ## 0.39.3
 - **«Limpiar una zona ahora» seguía sin arrancar con la 0.39.2** en un Conga 8090: el robot recibía la zona pero no
   salía de la base. Ahora se espera a que confirme cada paso, se insiste con el arranque y, si aun así no sale, se

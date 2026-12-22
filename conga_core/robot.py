@@ -135,15 +135,23 @@ class RealRobot:
         return self.state
 
     WATCH_S = 60
+    PATH_S = 15
+    _path_ask = 0.0
+    _path_seen = 0.0
 
     def _keep_watching(self):
         """Mientras limpia o mapea, repite lock_device cada minuto, como la app oficial abierta: con
-        ella el robot manda su posición mucho más a menudo que con la petición única del arranque."""
+        ella el robot manda su posición mucho más a menudo que con la petición única del arranque. Y le
+        pide el mapa: es en esa respuesta donde viene su recorrido completo (visto en un 8090)."""
         if self.link != "local" or self.state.state not in ("cleaning", "mapping", "returning"):
-            self._watch_ts = 0.0
-        elif time.time() - self._watch_ts >= self.WATCH_S:
+            self._watch_ts = self._path_ask = 0.0
+            return
+        if time.time() - self._watch_ts >= self.WATCH_S:
             self._watch_ts = time.time()
             self.command(cmd.lock_device(self.cfg.userid))
+        if time.time() - self._path_ask >= self.PATH_S:
+            self._path_ask = time.time()
+            self.command(cmd.get_map())
 
     ONEOFF_START_TIMEOUT_S = 300
     PAUSE_TO_RETURN_S = 15
@@ -731,7 +739,11 @@ class RealRobot:
         """Saca del mapa el recorrido que manda el robot. Mientras limpia lo apunta en el registro
         (cada minuto como mucho): aún no se sabe qué modelos lo mandan ni cómo."""
         path, raw = m.pop("path", None) or [], m.pop("path_raw", None)
-        if self.state.state in ("cleaning", "mapping") and time.time() - self._path_log > 60:
+        now = time.time()
+        if raw is not None:
+            self._path_seen = now
+        if self.state.state in ("cleaning", "mapping") and now - self._path_log > 60 \
+                and (raw is not None or now - self._path_seen > 60):
             self._path_log = time.time()
             self.log("  [mapa] recorrido del robot: " + (
                 "el mapa no lo trae" if raw is None else
