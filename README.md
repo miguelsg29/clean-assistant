@@ -472,7 +472,7 @@ the robot's own schedules (they're shown and can be imported).
 
 ### Tuya-based Congas (8290…) — `tuya` backend (experimental)
 
-Some newer Congas (the **8290**, confirmed by a community user, and others with the Cecotec "ThingClips" app) run on **Tuya**
+Some newer Congas (the **8290** and the **Eternal Max Ultimate**, confirmed by community users, and others with the Cecotec "ThingClips" app) run on **Tuya**
 instead of 3irobotix. Since **v0.35.0** Clean Assistant talks to them **directly on your
 network** with Tuya's local protocol (**3.3** and **3.4**, port 6668) — no cloud and no DNS to
 redirect. Built from the schema and logs shared by
@@ -487,7 +487,7 @@ gets them. With the Cecotec app, see how it was done in
 password: never post it.
 
 1. In the app's **Configuration**, set **`BACKEND`** to **`tuya`**.
-2. Fill in **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** and **`TUYA_VERSION`** (3.3 for the 8290).
+2. Fill in **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** and **`TUYA_VERSION`** (3.3 for both).
 3. Optionally set **`ROBOT_IP`**. If you leave it empty, or the IP changes, Clean Assistant looks
    for the robot on your network and recognizes it by its local key.
 4. Restart the app.

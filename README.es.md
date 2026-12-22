@@ -477,7 +477,7 @@ editar los horarios propios del robot (se muestran y se pueden importar).
 
 ### Conga sobre Tuya (8290…) — backend `tuya` (experimental)
 
-Algunos Conga nuevos (el **8290**, confirmado por un usuario de la comunidad, y otros con la app «ThingClips» de Cecotec) funcionan sobre
+Algunos Conga nuevos (el **8290** y el **Eternal Max Ultimate**, confirmados por usuarios de la comunidad, y otros con la app «ThingClips» de Cecotec) funcionan sobre
 **Tuya** en vez de 3irobotix. Desde la **v0.35.0** Clean Assistant habla con ellos
 **directamente en tu red** con el protocolo local de Tuya (**3.3** y **3.4**, puerto 6668), sin
 nube ni DNS que redirigir. Hecho a partir del esquema y los registros que compartió
@@ -492,7 +492,7 @@ los obtiene. Con la app de Cecotec, mira cómo se hizo en
 contraseña: no la publiques nunca.
 
 1. En la **Configuración** de la app, pon **`BACKEND`** en **`tuya`**.
-2. Rellena **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** y **`TUYA_VERSION`** (3.3 para el 8290).
+2. Rellena **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** y **`TUYA_VERSION`** (3.3 en los dos).
 3. Opcionalmente pon **`ROBOT_IP`**. Si lo dejas vacío, o la IP cambia, Clean Assistant busca el
    robot en tu red y lo reconoce por su local key.
 4. Reinicia la app.
