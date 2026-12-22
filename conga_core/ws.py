@@ -5,6 +5,7 @@ servidor (respondemos sin máscara). Portado del puente probado.
 """
 from __future__ import annotations
 import struct
+import threading
 import weakref
 
 
@@ -91,8 +92,21 @@ def _read_one(sock):
     return fin, opcode, payload
 
 
+# Un bloqueo de escritura por conexión: sock -> Lock
+_write_locks = weakref.WeakKeyDictionary()
+_write_locks_guard = threading.Lock()
+
+
+def _write_lock(sock):
+    with _write_locks_guard:
+        return _write_locks.setdefault(sock, threading.Lock())
+
+
 def send(sock, data, opcode=0x1, mask=False):
-    """Envía un frame WS. mask=True cuando actuamos como CLIENTE (hacia la nube)."""
+    """Envía un frame WS. mask=True cuando actuamos como CLIENTE (hacia la nube).
+
+    Se puede llamar desde varios hilos: una orden (web, HA, un horario) puede coincidir con la respuesta
+    a un mensaje del robot, y dos escrituras a la vez en la misma conexión TLS la rompen."""
     import os
     if isinstance(data, str):
         data = data.encode("utf-8")
@@ -108,6 +122,6 @@ def send(sock, data, opcode=0x1, mask=False):
     if mask:
         mk = os.urandom(4)
         data = bytes(data[i] ^ mk[i % 4] for i in range(len(data)))
-        sock.sendall(header + mk + data)
-    else:
+        header += mk
+    with _write_lock(sock):
         sock.sendall(header + data)

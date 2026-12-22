@@ -63,7 +63,6 @@ class RealRobot:
         self._sock = None
         self._cloud = None
         self._lock = threading.Lock()
-        self._wlock = threading.Lock()   # serializa escrituras al socket del robot
         self._diag = {"quiet": 0, "info": 0}
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
         self._last_zones = None        # firma de las zonas del último mapa (paredes virtuales)
@@ -118,8 +117,7 @@ class RealRobot:
             return {"ok": False, "error": "robot no conectado"}
         msg = {"tag": "sweeper-transmit/to_bind", "content": json.dumps(control)}
         try:
-            with self._wlock:
-                ws.send(sock, json.dumps(msg))
+            ws.send(sock, json.dumps(msg))
             self.log(f"  --> robot: {control.get('control')}")
             return {"result": 0}
         except Exception as e:
@@ -486,8 +484,7 @@ class RealRobot:
                     op, pl = ws.read_frame(cloud)
                     if op is None or op == 0x8:
                         break
-                    with self._wlock:
-                        ws.send(robot_tls, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)))
+                    ws.send(robot_tls, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)))
                     if pl and op != 0x9:
                         self._observe("nube->robot", pl)
             except Exception:
