@@ -55,12 +55,13 @@ print("OK zona al momento, y se reponen las guardadas")
 # --- lo que toca
 c.robot.map = {"bbox": [0, 0, 30, 20], "rooms": [{"id": 10, "name": "Sala", "named": True}, {"id": 11, "name": "Baño", "named": True},
                {"id": 12, "name": "Habitación 12", "named": True, "placeholder": True}, {"id": 70, "name": "x", "named": False}]}
-c.history.add({"id": int(time.time() * 1000), "kind": "clean", "map_id": MID, "room_ids": [10], "duration": 20})
+# ids separados: el historial descarta los repetidos, y en una máquina rápida todo cae en el mismo ms
+c.history.add({"id": int(time.time() * 1000) + 1000, "kind": "clean", "map_id": MID, "room_ids": [10], "duration": 20})
 assert [x["id"] for x in A.get_due_rooms()["rooms"]] == [11, 12]
 sent.clear(); assert run(A.post_command({"action": "clean_due"}))["ok"]
 assert sent[-1]["roomsID"] == [11, 12] and c.mqtt.due_provider() == [11, 12]
 assert run(A.set_due_days({"value": 99}))["days"] == 30 and json.load(open("prefs.json"))["due_days"] == 30
-c.history.add({"id": int(time.time() * 1000) + 5, "kind": "clean", "map_id": MID, "room_ids": [11, 12], "duration": 20})
+c.history.add({"id": int(time.time() * 1000) + 2000, "kind": "clean", "map_id": MID, "room_ids": [11, 12], "duration": 20})
 sent.clear(); assert run(A.post_command({"action": "clean_due"}))["none_due"] and sent == []
 print("OK lo que toca")
 
