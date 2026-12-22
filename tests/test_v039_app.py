@@ -96,6 +96,14 @@ assert A._state_dict()["zone_now"] is None
 assert e["zone"] is True and kinds() == ["set_mode", "set_area"] and sent[1]["area_type"] == 2 and modes() == [(0, 4)], sent
 print("OK zona al momento, y se reponen las guardadas")
 
+# un aviso en el mismo milisegundo en que empieza la limpieza no la borra del registro
+_ts = 1797962286.379
+c.history.add({"id": int(_ts * 1000), "kind": "fault", "code": 525})
+e = A._finish_session({"start": _ts, "rooms": [], "area": 5.52, "time": 8, "type": "manual", "zone": True})
+assert e and e["zone"] is True and c.history.entries[-1] is e, e
+assert c.history.add(dict(e)) is None, "la misma limpieza no se duplica"
+print("OK aviso y limpieza a la vez")
+
 # --- limpiar alrededor de puntos
 c.zone_clean, c.session = None, None
 c.robot.state.state, c.robot.state.work_mode = "docked", 0

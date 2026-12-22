@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.7
+- **Arreglado: algunas limpiezas se guardaban en Actividad sin sus habitaciones o como «Toda la casa».** Pasaba si un
+  aviso (por ejemplo, «Depósito de agua bajo») llegaba justo cuando empezaba la limpieza.
+- Mientras el robot vuelve a la base, encima del mapa se ven los m² y el tiempo de esta limpieza, no los de la anterior.
+
 ## 0.39.6
 - **Limpiar alrededor de uno o varios puntos** (pestaña Zonas), como el modo «Punto» de la app oficial: tocas el mapa
   y el robot limpia unos 2 × 2 m alrededor de cada punto. En los Conga de nueva generación.

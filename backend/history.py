@@ -23,10 +23,12 @@ class HistoryStore:
         jsonstore.save(self.path, {"entries": self.entries[-self.cap:]}, indent=1)
 
     def add(self, entry: dict):
-        """Añade una entrada. Si ya existe una con el mismo id (p. ej. un informe de la nube
-        re-subido), NO la duplica y devuelve None. Devuelve la entrada si se añadió."""
-        eid = entry.get("id")
-        if eid is not None and any(e.get("id") == eid for e in self.entries):
+        """Añade una entrada. Si ya existe una del mismo tipo con el mismo id (p. ej. un informe de
+        la nube re-subido), NO la duplica y devuelve None. Devuelve la entrada si se añadió.
+        Se mira también el tipo: el id es la hora en ms, y un aviso que llega a la vez que empieza
+        la limpieza («Depósito de agua bajo») tiene el mismo; sin esto la limpieza se perdía."""
+        eid, kind = entry.get("id"), entry.get("kind")
+        if eid is not None and any(e.get("id") == eid and e.get("kind") == kind for e in self.entries):
             return None
         self.entries.append(entry)
         self.entries = self.entries[-self.cap:]

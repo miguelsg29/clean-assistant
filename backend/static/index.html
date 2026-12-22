@@ -1355,6 +1355,8 @@
     else{
       var last=(HISTORY||[]).filter(function(h){return h.kind!=='fault';})[0];
       if(last){ area=+last.area||0; time=+last.duration||0; }
+      // volviendo a la base: la de ahora aún no está en el registro, así que valen los datos del robot
+      if(s==='returning' && st.work_mode!==45 && +st.area>0){ area=+st.area; time=+st.clean_time||0; }
     }
     var parts=[];
     if(area>0) parts.push(fmtM2(area));
