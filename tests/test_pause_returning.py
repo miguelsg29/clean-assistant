@@ -43,4 +43,14 @@ r._apply_report({"workMode": 1, "chargeStatus": 0})
 r.command(cmd.pause()); r._pause_ts -= 20; sent.clear()
 r._apply_report({"workMode": 5, "chargeStatus": 0})
 assert sent == [], sent
+# limpiando una zona (30) la pausa y el reanudar son los del modo Area; el resto, los de siempre
+r._apply_report({"workMode": 30, "chargeStatus": 0}); sent.clear(); r.command(cmd.pause())
+r._apply_report({"workMode": 31, "chargeStatus": 0}); r.command(cmd.resume())
+assert sent == [cmd.pause_area(), cmd.start_area()], sent
+r._apply_report({"workMode": 37, "chargeStatus": 0}); sent.clear(); r.command(cmd.resume())
+assert sent == [cmd.resume()], sent
+# acuses: hora y resultado; los rechazos salen en el registro
+log = []; r.log = log.append
+r._parse_ack({"control": "set_area", "result": 0}); r._parse_ack({"control": "set_mode", "result": 3})
+assert r.acks["set_area"][1] == 0 and len(log) == 1 and "result=3" in log[0], log
 print("OK pausa -> volviendo")

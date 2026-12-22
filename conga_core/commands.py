@@ -103,6 +103,10 @@ def start_area():
     return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 1}
 
 
+def pause_area():
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 2}
+
+
 def direct(direction: int, angle: int = 0):
     return {"control": "set_direct", "direction": int(direction), "angle": angle}
 

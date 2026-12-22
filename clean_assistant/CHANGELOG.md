@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.3
+- **«Limpiar una zona ahora» seguía sin arrancar con la 0.39.2** en un Conga 8090: el robot recibía la zona pero no
+  salía de la base. Ahora se espera a que confirme cada paso, se insiste con el arranque y, si aun así no sale, se
+  avisa del error y su respuesta queda en el registro. Si no te arranca, abre un issue con el informe de diagnóstico.
+- **Estado correcto al limpiar una zona, en Bordes o en Espiral** en los Conga de nueva generación: aparecía
+  «inactivo» mientras limpiaban. En una zona, pausar y reanudar usan ahora la orden de ese modo.
+
 ## 0.39.2
 - **Arreglado: «Limpiar una zona ahora» no hacía nada** en los Conga de nueva generación (3890 a 9090). Faltaba
   poner el robot en modo Área y arrancar ese modo. Si el robot no confirma la zona, no arranca y se avisa.

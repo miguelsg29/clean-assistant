@@ -692,24 +692,49 @@ def _clean_zone_control(p: dict) -> dict:
     return cmd.set_area([zone], _map_head_id(), top_area_type=3)
 
 
-AREA_WAIT_S = 6.0       # lo que se espera a que el robot confirme la zona
+AREA_WAIT_S = 6.0       # lo que se espera cada respuesta del robot al preparar una zona
+AREA_TRIES = 5          # veces que se pide arrancarla, una cada AREA_WAIT_S
+_zone_busy = asyncio.Lock()
+
+
+async def _until(cond, seconds: float) -> bool:
+    end = time.time() + seconds
+    while not cond():
+        if time.time() > end:
+            return False
+        await asyncio.sleep(0.1)
+    return True
 
 
 async def _start_zone(control: dict) -> dict:
-    """Gen. nueva: elegir el modo Área, mandar la zona y, cuando el robot la tiene (workMode 35),
-    arrancarla. Si no la confirma NO se arranca: podría limpiar la casa entera."""
-    ctx.robot.command(cmd.select_area_mode())
-    await asyncio.sleep(min(1.5, AREA_WAIT_S))
-    ctx.robot.command(control)
-    await asyncio.sleep(min(1.0, AREA_WAIT_S))      # que la zona nueva sustituya a la anterior
-    end = time.time() + AREA_WAIT_S
-    while ctx.robot.state.work_mode != cmd.WORKMODE_AREA:
-        if time.time() > end:
-            print(f"[zonas] el robot no ha confirmado la zona (workMode {ctx.robot.state.work_mode}): no se arranca")
-            ctx.robot.command(cmd.select_mode(ctx.mqtt.prefs.get("mode") or "Auto"))
-            return {"unsupported": True, "error": "el robot no ha aceptado la zona"}
-        await asyncio.sleep(0.1)
-    return ctx.robot.command(cmd.start_area())
+    """Gen. nueva: elegir el modo Área, mandar la zona, esperar a que el robot la tenga (acuse y
+    workMode 35) y arrancarla, comprobando que arranca. NUNCA con start(): limpiaría la casa entera."""
+    r = ctx.robot
+    wm = lambda: r.state.work_mode
+    acked = lambda ts: getattr(r, "acks", {}).get("set_area", (0, 0))[0] >= ts
+    async with _zone_busy:
+        r.command(cmd.select_area_mode())
+        await _until(lambda: wm() == cmd.WORKMODE_AREA, AREA_WAIT_S)
+        ts = time.time()
+        r.command(control)
+        got = await _until(lambda: acked(ts), AREA_WAIT_S)
+        error = "el robot no ha aceptado la zona"
+        if await _until(lambda: wm() == cmd.WORKMODE_AREA, AREA_WAIT_S):
+            print(f"[zonas] zona en el robot ({'con' if got else 'sin'} acuse); arrancando")
+            error = "el robot no ha arrancado la zona"
+            for i in range(AREA_TRIES):
+                res = r.command(cmd.start_area())      # repetirla con la zona en marcha no hace nada
+                if isinstance(res, dict) and res.get("ok") is False:
+                    break
+                if await _until(lambda: wm() != cmd.WORKMODE_AREA, AREA_WAIT_S):
+                    if wm() in (30, 31, 32) or r.state.state in ("cleaning", "paused", "returning"):
+                        print(f"[zonas] zona en marcha al intento {i + 1} (workMode {wm()})")
+                        return res
+                    break
+        print(f"[zonas] {error} (workMode {wm()}, fallo {r.state.fault}, acuse de set_mode: "
+              f"{getattr(r, 'acks', {}).get('set_mode')})")
+        r.command(cmd.select_mode(ctx.mqtt.prefs.get("mode") or "Auto"))
+        return {"unsupported": True, "error": error}
 
 
 # ------- acción de la interfaz -> objeto `control` del robot -------
@@ -1243,7 +1268,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.2", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.3", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -1434,7 +1459,7 @@ async def post_command(payload: dict):
     if action in ("start", "clean_rooms", "clean_all", "clean_zone"):
         _resend_zones_and_prefs()
     if action == "clean_zone" and not LEGACY:
-        if ctx.robot.state.state not in ("docked", "idle"):
+        if _zone_busy.locked() or ctx.robot.state.state not in ("docked", "idle"):
             return {"ok": False, "error": "el robot está ocupado"}
         result = await _start_zone(control)
     else:

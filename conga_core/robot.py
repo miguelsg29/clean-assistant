@@ -81,6 +81,10 @@ class RealRobot:
         self._note_planned(control)
         if control == cmd.pause():
             self._pause_ts = time.time()         # ver _apply_report: pausa que acaba «volviendo»
+            if self.state.work_mode == 30:       # limpiando una zona: la pausa es la de ese modo
+                control = cmd.pause_area()
+        elif control == cmd.resume() and self.state.work_mode == 31:
+            control = cmd.start_area()
         elif control.get("control") == "set_mode" and control.get("type") in (0, 3):
             self._pause_ts = 0.0
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
@@ -567,6 +571,8 @@ class RealRobot:
         # acuse del robot ({data:{control,...}}) o comando de la app ({control,...})
         d = parsed.get("data") if isinstance(parsed.get("data"), dict) else parsed
         ctrl = d.get("control") if isinstance(d, dict) else None
+        if direction == "robot->nube" and isinstance(d, dict):
+            self._note_ack(d)
         if direction == "nube->robot" and isinstance(d, dict):
             self._note_planned(d)                     # limpieza por habitación lanzada desde la app
             if ctrl == "set_mode" and d.get("type") in (0, 3):
@@ -985,9 +991,19 @@ class RealRobot:
             self._query_startup()
         self._notify()
 
+    def _note_ack(self, data: dict):
+        """Guarda cuándo contestó el robot a cada orden, y avisa en el registro si la rechazó."""
+        ctrl, res = data.get("control"), data.get("result")
+        if not ctrl or res is None:
+            return
+        self.__dict__.setdefault("acks", {})[ctrl] = (time.time(), res)
+        if res not in (0, "0", True):
+            self.log(f"  [robot] AVISO: respondió result={res} a {ctrl}")
+
     def _parse_ack(self, data: dict):
         """Respuestas de get_* que traen datos de estado."""
         ctrl = data.get("control")
+        self._note_ack(data)
         changed = False
         if ctrl == "get_quiet":
             q = (data.get("quiet_list") or [{}])[0]
