@@ -196,9 +196,13 @@ def lock_device(userid: int):
 
 
 # ---------------- mapa ----------------
-def get_map():
-    """Pide el estado con el map_head_id (igual que la app oficial)."""
-    return {"control": "get_map", "mapid": 0, "type": 0, "mask": 1}
+MAP_MASK_AREA, MAP_MASK_POINT, MAP_MASK_EDIT = 2, 3, 5   # ver get_map
+
+
+def get_map(map_id: int = 0, mask: int = 1):
+    """Pide el estado con el map_head_id (igual que la app oficial). OJO: la máscara también cambia el
+    modo del robot: 2 = Área (workMode 35), 3 = Punto (14), 5 = volver a reposo (0)."""
+    return {"control": "get_map", "mapid": int(map_id), "type": 0, "mask": mask}
 
 
 def get_map_all(map_id: int):

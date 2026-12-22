@@ -716,27 +716,32 @@ async def _start_zone(control: dict) -> dict:
     """Gen. nueva: elegir el modo Área, mandar la zona, esperar a que el robot la tenga (acuse y
     workMode 35) y arrancarla, comprobando que arranca. NUNCA con start(): limpiaría la casa entera.
 
-    Captura de la app oficial con un 8090 (22-dic-2026): cada «elegir Área» (6/4) ALTERNA entre
-    workMode 0 y 35, y la zona que arranca es la que llega en 0 y lo pasa ella a 35. Mandada ya en 35,
-    el robot acusa todo con result 0 y no se mueve. Se prueba así y, si no arranca, de la otra forma."""
+    Secuencia de la app oficial con un 8090 (capturas de jul y dic de 2026): 6/4 + get_map(mapa, 5)
+    -> workMode 0; get_map(mapa, 2) + set_area -> 35; 6/1 -> 30. El get_map con máscara 2 no es solo
+    una lectura: pone el robot en modo Área y carga ESE mapa. Sin él, el robot acusa todo con result 0
+    y no se mueve. Si no arranca, se repite partiendo del modo Auto."""
     r = ctx.robot
+    mid = control["map_head_id"]
     wm = lambda: r.state.work_mode
     acked = lambda ts: getattr(r, "acks", {}).get("set_area", (0, 0))[0] >= ts
     async with _zone_busy:
         error = "el robot no ha aceptado la zona"
-        for base in (0, cmd.WORKMODE_AREA):
-            for _ in range(3):
-                prev = wm()
+        for way in ("como la app", "desde Auto"):
+            if way == "como la app":
                 r.command(cmd.select_area_mode())
-                await _until(lambda: wm() != prev, AREA_WAIT_S / 2)
-                if wm() == base:
-                    break
+                await asyncio.sleep(min(1.0, AREA_WAIT_S))
+                r.command(cmd.get_map(mid, cmd.MAP_MASK_EDIT))
+            else:
+                r.command(cmd.select_mode("Auto"))
+            await _until(lambda: wm() == 0, AREA_WAIT_S / 2)
+            await asyncio.sleep(min(2.0, AREA_WAIT_S))
             before, ts = wm(), time.time()
+            r.command(cmd.get_map(mid, cmd.MAP_MASK_AREA))
             r.command(control)
             got = await _until(lambda: acked(ts), AREA_WAIT_S)
             if not await _until(lambda: wm() == cmd.WORKMODE_AREA, AREA_WAIT_S):
                 continue
-            print(f"[zonas] zona en el robot (mandada en workMode {before}, {'con' if got else 'sin'} acuse); arrancando")
+            print(f"[zonas] zona en el robot ({way}, mandada en workMode {before}, {'con' if got else 'sin'} acuse); arrancando")
             await asyncio.sleep(min(AREA_SETTLE_S, AREA_WAIT_S))
             error = "el robot no ha arrancado la zona"
             for i in range(AREA_TRIES):
@@ -1289,7 +1294,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.4", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.5", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")

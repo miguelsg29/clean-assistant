@@ -39,12 +39,13 @@ sent.clear(); A.AREA_WAIT_S = 0.3
 r = run(A.post_command({"action": "clean_zone", "points": SQ, "twice": True}))
 modes = lambda: [(x["type"], x["value"]) for x in sent if x["control"] == "set_mode"]
 # modo Área, zona y arrancar ESE modo; con (0, 1) el 8090 vuelve a Auto y limpia toda la casa
-# y la zona tiene que llegar en workMode 0: por eso se elige Área dos veces (alterna 35/0)
-assert kinds() == ["set_mode", "set_mode", "set_area", "set_mode"] and modes() == [(6, 4), (6, 4), (6, 1)], sent
+# y antes de la zona, get_map con el mapa activo y máscara 2: sin eso el 8090 no arranca
+assert kinds() == ["set_mode", "get_map", "get_map", "set_area", "set_mode"] and modes() == [(6, 4), (6, 1)], sent
+assert [(x["mapid"], x["mask"]) for x in sent if x["control"] == "get_map"] == [(MID, 5), (MID, 2)], sent
 assert c.robot.state.work_mode == 30
 assert c.robot.state.state == "cleaning"
 assert run(A.post_command({"action": "clean_zone", "points": SQ}))["ok"] is False, "ocupado"
-z = sent[2]
+z = sent[3]
 v = z["virwallList"][0]
 assert v["name"] == "" and 0 < v["ID"] < 100000
 assert [(float(q["PointX"]), float(q["PointY"])) for q in v["PointList"]] == [(0, 1), (0, 0), (2, 0), (2, 1)], v
@@ -67,17 +68,16 @@ class Slow:
         sent.append(x)
         if x["control"] == "set_mode":
             t = (x["type"], x["value"])
-            if t[1] == 4: c.robot.state.work_mode = 35 if t[0] == 6 and c.robot.state.work_mode == 0 else 0
+            if t[1] == 4: c.robot.state.work_mode = 35 if t[0] == 6 else 0
             elif t == (6, 1):
                 self.n -= 1
                 if self.n == 0: c.robot.state.work_mode, c.robot.state.state = 30, "cleaning"
-        elif x["control"] == "set_area":
-            at.append(c.robot.state.work_mode); c.robot.state.work_mode = 35
+        elif x["control"] == "get_map" and x["mask"] == 5: c.robot.state.work_mode = 0
+        elif x["control"] == "set_area": c.robot.state.work_mode = 35
         return {"result": 0}
-at = []
 c.robot.command = Slow(3); sent.clear()
 assert run(A.post_command({"action": "clean_zone", "points": SQ}))["ok"] is True
-assert modes().count((6, 1)) == 3 and (0, 1) not in modes() and at == [0, 35], (sent, at)
+assert modes() == [(6, 4), (6, 1), (6, 1), (0, 4), (6, 1)], sent
 # y si no arranca nunca, se dice y se deja el modo del usuario; jamás (0, 1)
 c.robot.state.state, c.robot.state.work_mode, c.zone_clean = "docked", 0, None
 c.robot.command = Slow(99); sent.clear()

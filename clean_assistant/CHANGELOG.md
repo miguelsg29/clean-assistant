@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.5
+- **«Limpiar una zona ahora»: otro intento de que arranque en los Conga de nueva generación.** Con la 0.39.4 el 8090
+  seguía sin salir de la base. Faltaba pedirle, como hace la app oficial, que cargue el mapa activo para la zona.
+
 ## 0.39.4
 - **«Limpiar una zona ahora»: la zona se manda como lo hace la app oficial**, según una captura hecha con un Conga
   8090. Con la 0.39.3 el robot la aceptaba pero no salía de la base.

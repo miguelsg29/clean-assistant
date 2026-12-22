@@ -47,10 +47,9 @@ class MockRobot:
         if c == "set_mode":
             t, v = control.get("type"), control.get("value")
             if v == 4:
-                # seleccionar modo no cambia el estado; Área alterna 0/35 como el 8090 real
-                st.work_mode = 35 if t == 6 and not st.work_mode else 0
+                st.work_mode = 35 if t == 6 else 0     # seleccionar modo, no cambia estado
                 self._zone = False
-                self._area_mode = t == 6
+                self._area_map = None
             elif (t, v) == (6, 1):         # zona dibujada: solo si la hay seleccionada
                 if st.work_mode == 35 and getattr(self, "_zone", False):
                     st.work_mode = 30
@@ -64,9 +63,12 @@ class MockRobot:
             elif (t, v) == (3, 0):
                 self._go("cleaning")
         elif c == "set_area" and control.get("area_type") == 3:
-            # solo vale si llega con el modo elegido y en workMode 0 (captura del 8090)
-            self._zone = getattr(self, "_area_mode", False) and not st.work_mode
+            # solo vale si antes se cargó ese mapa en modo Área (capturas del 8090)
+            self._zone = getattr(self, "_area_map", None) == control.get("map_head_id")
             st.work_mode = 35
+        elif c == "get_map" and control.get("mask") in (2, 5):
+            st.work_mode = 35 if control["mask"] == 2 else 0
+            self._area_map = control["mapid"] if control["mask"] == 2 else None
         elif c == "setRoomClean":
             self._go("cleaning")
         elif c == "set_quiet":
