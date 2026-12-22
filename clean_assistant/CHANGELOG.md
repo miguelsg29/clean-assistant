@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.2
+- **Arreglado: «Limpiar una zona ahora» no hacía nada** en los Conga de nueva generación (3890 a 9090). Faltaba
+  poner el robot en modo Área y arrancar ese modo. Si el robot no confirma la zona, no arranca y se avisa.
+
 ## 0.39.1
 - **Arreglado: la interfaz decía «Sin conexión» y no se actualizaba** (ni mostraba en el mapa las zonas prohibidas)
   si tu usuario de Home Assistant lleva tilde, ñ u otra letra no inglesa. Lo causaba una versión del servidor web

@@ -90,6 +90,19 @@ def select_mode(name: str):
     return {"control": "set_mode", "mapid": 0, "type": CLEAN_MODES[name], "value": 4}
 
 
+MODE_AREA = 6            # modo «Área»: el que usa la app oficial para limpiar una zona dibujada
+WORKMODE_AREA = 35       # el robot tiene una zona seleccionada y espera la orden de arrancar
+
+
+def select_area_mode():
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 4}
+
+
+def start_area():
+    """Arranca la zona seleccionada. OJO: start() (type 0) vuelve a Auto y limpia la casa entera."""
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 1}
+
+
 def direct(direction: int, angle: int = 0):
     return {"control": "set_direct", "direction": int(direction), "angle": angle}
 

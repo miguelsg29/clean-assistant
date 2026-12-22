@@ -35,21 +35,32 @@ MID = 1700000000
 c.robot.state.map_head_id = MID
 SQ = [[0, 0], [2, 0], [2, 1], [0, 1]]
 c.zones.add("clean2", SQ, "Alfombra", mapid=MID)
-sent.clear()
+sent.clear(); A.AREA_WAIT_S = 0.3
 r = run(A.post_command({"action": "clean_zone", "points": SQ, "twice": True}))
-z = sent[-1]
+modes = lambda: [(x["type"], x["value"]) for x in sent if x["control"] == "set_mode"]
+# modo Área, zona y arrancar ESE modo; con (0, 1) el 8090 vuelve a Auto y limpia toda la casa
+assert kinds() == ["set_mode", "set_area", "set_mode"] and modes() == [(6, 4), (6, 1)], sent
+assert c.robot.state.state == "cleaning"
+assert run(A.post_command({"action": "clean_zone", "points": SQ}))["ok"] is False, "ocupado"
+z = sent[1]
 assert r["ok"] and z["control"] == "set_area" and z["area_type"] == 3 and len(z["virwallList"]) == 1, z
 assert z["virwallList"][0]["area_type"] == 1 and z["virwallList"][0]["Type"] == cmd.AREA_TWICE
 assert len(c.zones.zones) == 1, "no se guarda"
 for bad in ({}, {"points": [[0, 0]]}, {"points": "x"}, {"points": [[0, 0], [1, 1], [float("nan"), 2]]}):
     assert run(A.post_command({"action": "clean_zone", **bad}))["ok"] is False, bad
+# si el robot no confirma la zona, no se arranca nada
+c.robot.state.state, c.robot.state.work_mode, zc = "docked", 0, c.zone_clean
+ok_cmd, c.robot.command = c.robot.command, lambda x: (sent.append(x), {"result": 0})[1]
+sent.clear(); assert run(A.post_command({"action": "clean_zone", "points": SQ}))["ok"] is False
+assert modes() == [(6, 4), (0, 4)], sent
+c.robot.command, c.zone_clean = ok_cmd, zc
 sent.clear(); c.robot.state.state = "docked"; A._restore_areas_step()
 assert sent == [], "aún no ha salido de la base"
 c.robot.state.state = "cleaning"; A._track_session(); A._restore_areas_step()
 assert c.session["zone"] is True
 c.session["area"], c.session["time"] = 2.0, 5
 c.robot.state.state = "docked"; e = A._track_session(); A._restore_areas_step(); A._restore_areas_step()
-assert e["zone"] is True and kinds() == ["set_area"] and sent[0]["area_type"] == 2, sent
+assert e["zone"] is True and kinds() == ["set_mode", "set_area"] and sent[1]["area_type"] == 2 and modes() == [(0, 4)], sent
 print("OK zona al momento, y se reponen las guardadas")
 
 # --- lo que toca

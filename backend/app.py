@@ -637,6 +637,8 @@ def _restore_areas_step():
         return
     if s == "docked" and (z["started"] or time.time() - z["ts"] > ZONE_START_S):
         ctx.zone_clean = None
+        if not LEGACY:                       # deja elegido el modo que tenía el usuario
+            ctx.robot.command(cmd.select_mode(ctx.mqtt.prefs.get("mode") or "Auto"))
         if not LEGACY and _has_clean_zones():
             _send_zone_group("cleaning")
             print("[zonas] zonas de limpieza guardadas reenviadas tras limpiar una zona suelta")
@@ -688,6 +690,26 @@ def _clean_zone_control(p: dict) -> dict:
     zone = {"points": pts, "type": cmd.AREA_TWICE if p.get("twice") else cmd.AREA_ONE,
             "name": "Zona", "id": int(time.time()) % 2_000_000_000}
     return cmd.set_area([zone], _map_head_id(), top_area_type=3)
+
+
+AREA_WAIT_S = 6.0       # lo que se espera a que el robot confirme la zona
+
+
+async def _start_zone(control: dict) -> dict:
+    """Gen. nueva: elegir el modo Área, mandar la zona y, cuando el robot la tiene (workMode 35),
+    arrancarla. Si no la confirma NO se arranca: podría limpiar la casa entera."""
+    ctx.robot.command(cmd.select_area_mode())
+    await asyncio.sleep(min(1.5, AREA_WAIT_S))
+    ctx.robot.command(control)
+    await asyncio.sleep(min(1.0, AREA_WAIT_S))      # que la zona nueva sustituya a la anterior
+    end = time.time() + AREA_WAIT_S
+    while ctx.robot.state.work_mode != cmd.WORKMODE_AREA:
+        if time.time() > end:
+            print(f"[zonas] el robot no ha confirmado la zona (workMode {ctx.robot.state.work_mode}): no se arranca")
+            ctx.robot.command(cmd.select_mode(ctx.mqtt.prefs.get("mode") or "Auto"))
+            return {"unsupported": True, "error": "el robot no ha aceptado la zona"}
+        await asyncio.sleep(0.1)
+    return ctx.robot.command(cmd.start_area())
 
 
 # ------- acción de la interfaz -> objeto `control` del robot -------
@@ -1221,7 +1243,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.1", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.2", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -1411,7 +1433,12 @@ async def post_command(payload: dict):
         backups.make("mapa")                 # el mapa nuevo pasa a ser el activo: copia de lo que había
     if action in ("start", "clean_rooms", "clean_all", "clean_zone"):
         _resend_zones_and_prefs()
-    result = ctx.robot.command(control)
+    if action == "clean_zone" and not LEGACY:
+        if ctx.robot.state.state not in ("docked", "idle"):
+            return {"ok": False, "error": "el robot está ocupado"}
+        result = await _start_zone(control)
+    else:
+        result = ctx.robot.command(control)
     if isinstance(result, dict) and result.get("unsupported"):
         # el robot no admite este comando: no se refleja como si se hubiera aplicado (ni en el
         # estado local ni en lo publicado en HA), para que la interfaz no muestre un valor que

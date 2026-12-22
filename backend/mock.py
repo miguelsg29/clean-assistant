@@ -45,7 +45,11 @@ class MockRobot:
         if c == "set_mode":
             t, v = control.get("type"), control.get("value")
             if v == 4:
-                pass                       # seleccionar modo, no cambia estado
+                st.work_mode = 0           # seleccionar modo, no cambia estado
+                self._area_mode = t == 6
+            elif (t, v) == (6, 1):         # zona dibujada: solo si la hay seleccionada
+                if st.work_mode == 35:
+                    self._go("cleaning")
             elif (t, v) == (0, 1) or (t, v) == (2, 1):
                 self._go("cleaning")
             elif (t, v) == (2, 2):
@@ -54,6 +58,9 @@ class MockRobot:
                 self._go("returning")
             elif (t, v) == (3, 0):
                 self._go("cleaning")
+        elif c == "set_area" and control.get("area_type") == 3:
+            if getattr(self, "_area_mode", False):    # como el 8090: sin elegir antes el modo, nada
+                st.work_mode = 35
         elif c == "setRoomClean":
             self._go("cleaning")
         elif c == "set_quiet":
