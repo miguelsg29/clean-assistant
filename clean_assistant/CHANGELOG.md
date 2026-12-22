@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.1
+- **Arreglado: la interfaz decía «Sin conexión» y no se actualizaba** (ni mostraba en el mapa las zonas prohibidas)
+  si tu usuario de Home Assistant lleva tilde, ñ u otra letra no inglesa. Lo causaba una versión del servidor web
+  incluida en la 0.39.0. El robot y las entidades de Home Assistant seguían funcionando, y las zonas prohibidas
+  seguían guardadas.
+
 ## 0.39.0
 **Nuevo**
 - **Limpiar una zona ahora** (pestaña Zonas): dibuja un rectángulo en el mapa y el robot limpia solo ahí, sin
