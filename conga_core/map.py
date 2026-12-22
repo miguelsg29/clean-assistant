@@ -99,6 +99,30 @@ def _parse_robot(chunk) -> dict:
     return {"x": v.get(3), "y": v.get(4), "angle": v.get(5)}
 
 
+def _parse_path(chunk: bytes) -> list:
+    """Campo 6: recorrido del robot (si el modelo lo manda). Puntos {…, x, y} con dos float32
+    seguidos, en metros. Lo que no cuadre se ignora: el mapa vale igual sin él."""
+    pts, p = [], 0
+    try:
+        while p < len(chunk):
+            tag, p = _read_varint(chunk, p)
+            wt = tag & 7
+            if wt == 2:
+                n, p = _read_varint(chunk, p)
+                v = _floats_by_subfield(chunk[p:p + n])
+                p += n
+                xy = [v[k] for k in sorted(v) if isinstance(v[k], float)][:2]
+                if len(xy) == 2 and all(abs(c) < 500 for c in xy):
+                    pts.append(xy)
+            elif wt == 0:
+                _, p = _read_varint(chunk, p)
+            else:
+                p += {1: 8, 5: 4}[wt]
+    except (IndexError, KeyError, struct.error):
+        pass
+    return pts
+
+
 def _parse_protobuf(pb: bytes) -> dict:
     """Extrae rejilla (4), habitaciones (12), nombre (5), params (3) y pose (7)."""
     pos = 0
@@ -110,6 +134,7 @@ def _parse_protobuf(pb: bytes) -> dict:
     robot = None
     zones = []
     house = None
+    path = path_raw = None
     while pos < len(pb):
         try:
             tag, pos = _read_varint(pb, pos)
@@ -159,6 +184,8 @@ def _parse_protobuf(pb: bytes) -> dict:
                 rooms.append((rid, name, rtype, material))
             elif fn == 3:                                 # params (origen, resolución)
                 params = _parse_params(chunk)
+            elif fn == 6:                                 # recorrido (por confirmar)
+                path, path_raw = _parse_path(chunk), chunk
             elif fn == 7:                                 # base de carga (estática)
                 pose = _parse_pose(chunk)
             elif fn == 8:                                 # robot vivo (se mueve al limpiar)
@@ -187,7 +214,7 @@ def _parse_protobuf(pb: bytes) -> dict:
             break
     return {"grid": grid, "rooms": rooms, "map_name": map_name,
             "params": params, "pose": pose, "robot": robot, "zones": zones,
-            "house": house}
+            "house": house, "path": path, "path_raw": path_raw}
 
 
 def _parse_house(chunk: bytes) -> dict:
@@ -296,7 +323,10 @@ def _parse_zone(chunk: bytes) -> dict:
 
 def decode_map(frame: bytes) -> dict:
     """Frame binario crudo -> mapa estructurado para el frontend."""
-    return build_map(_parse_protobuf(_extract_zlib(frame)))
+    info = _parse_protobuf(_extract_zlib(frame))
+    m = build_map(info)
+    m["path"], m["path_raw"] = info["path"], info["path_raw"]      # los retira RealRobot._use_path
+    return m
 
 
 # al limpiar, el firmware marca lo ya limpiado de cada habitación como un segmento sin nombre con

@@ -38,6 +38,8 @@ class RealRobot:
         self.reconnected = False       # acaba de (re)conectar -> re-enviar zonas al cargar mapa
         self.pose = None               # última pose del robot {x, y, angle} (celda recortada)
         self.trail = []                # traza del recorrido de la limpieza actual: [x,y] en METROS
+        self._watch_ts = 0.0           # último lock_device mientras limpia
+        self._path_log = 0.0           # último aviso del recorrido en el registro
         self._trail_last = None        # último punto de la traza (para el umbral de movimiento)
         self._trail_map = None         # map_head_id de la traza (reinicia al cambiar de mapa)
         self._last_fault_log = 0        # último faultCode ya registrado en el log (para no repetir)
@@ -125,7 +127,19 @@ class RealRobot:
             self.state.pending_map = False
             self._notify()
         self._cleanup_oneoff()
+        self._keep_watching()
         return self.state
+
+    WATCH_S = 60
+
+    def _keep_watching(self):
+        """Mientras limpia o mapea, repite lock_device cada minuto, como la app oficial abierta: con
+        ella el robot manda su posición mucho más a menudo que con la petición única del arranque."""
+        if self.link != "local" or self.state.state not in ("cleaning", "mapping", "returning"):
+            self._watch_ts = 0.0
+        elif time.time() - self._watch_ts >= self.WATCH_S:
+            self._watch_ts = time.time()
+            self.command(cmd.lock_device(self.cfg.userid))
 
     ONEOFF_START_TIMEOUT_S = 300
     PAUSE_TO_RETURN_S = 15
@@ -509,10 +523,12 @@ class RealRobot:
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload or b"sweeper-map" in payload):
             try:
                 m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
+                path = self._take_path(m)
                 self.map = m
                 self.map_empty = False
                 self.pose = m.get("robot")
                 self._accumulate_trail(m)
+                self._use_path(m, path)
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
                 if m.get("cells_b64") != self._last_cells or zsig != self._last_zones:
                     self._last_cells = m["cells_b64"]
@@ -705,6 +721,31 @@ class RealRobot:
         if len(self.trail) > 1000:
             self.trail = self.trail[::2]        # submuestrea: 1 de cada 2 (conserva el último)
 
+    def _take_path(self, m: dict) -> list:
+        """Saca del mapa el recorrido que manda el robot. Mientras limpia lo apunta en el registro
+        (cada minuto como mucho): aún no se sabe qué modelos lo mandan ni cómo."""
+        path, raw = m.pop("path", None) or [], m.pop("path_raw", None)
+        if self.state.state in ("cleaning", "mapping") and time.time() - self._path_log > 60:
+            self._path_log = time.time()
+            self.log("  [mapa] recorrido del robot: " + (
+                "el mapa no lo trae" if raw is None else
+                f"{len(path)} puntos en {len(raw)} bytes, traza propia {len(self.trail)} ({raw[:24].hex()})"))
+        return path
+
+    def _use_path(self, m: dict, path: list):
+        """Usa el recorrido del robot en vez de la traza propia (un punto cada ~10 s, unidos con
+        rectas) si es más completo y acaba donde está el robot; si no, se queda la propia."""
+        rw = m.get("robot_world") or {}
+        if self.state.state not in ("cleaning", "mapping", "returning") or rw.get("x") is None \
+                or len(path) < max(2, len(self.trail)):
+            return
+        if abs(path[-1][0] - rw["x"]) + abs(path[-1][1] - rw["y"]) > 1.0:
+            return
+        while len(path) > 1000:
+            path = path[::2] + path[-1:]
+        self.trail = [[round(x, 2), round(y, 2)] for x, y in path]
+        self._trail_last = self.trail[-1]
+
     def _notify_orders(self):
         if self.on_orders:
             try:
@@ -775,6 +816,7 @@ class RealRobot:
                 return
             try:
                 m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
+                path = self._take_path(m)
                 cells = m.get("cells_b64")
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
                 with self._lock:
@@ -787,6 +829,7 @@ class RealRobot:
                     self._got_map = True
                     self.pose = m.get("robot")
                     self._accumulate_trail(m)
+                    self._use_path(m, path)
                     changed = cells != self._last_cells or zsig != self._last_zones
                     self._last_cells = cells
                     self._last_zones = zsig
