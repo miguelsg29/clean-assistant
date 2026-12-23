@@ -420,6 +420,50 @@ def _rooms_meta() -> dict:
     return {rid: {"name": n} for rid, n in _map_room_names(getattr(ctx.robot.state, "map_head_id", None)).items()}
 
 
+def _held_rooms() -> dict | None:
+    """Habitaciones del último mapa guardado mientras el robot trabaja sobre uno temporal, o None si
+    valen las del mapa actual. Si el robot se pierde a media limpieza empieza un mapa sin habitaciones;
+    al descartarlo recupera el guardado, así que en HA no deben desaparecer entretanto (#12)."""
+    saved = ctx.house_maps.saved_map()
+    if not saved or not saved.get("rooms"):
+        return None
+    s, live = ctx.robot.state, _rooms_meta()
+    if LEGACY:
+        # el aviso de mapa pendiente llega al ACABAR la limpieza (en un 4090, una hora después de
+        # perderse): hasta entonces se nota en que el mapa es el 0 o no tiene habitaciones
+        temporary = cmap.making_map(s) or s.map_head_id == 0 or not live
+    else:
+        temporary = cmap.making_map(s) and (s.map_head_id != saved["id"] or not live)
+    if not temporary:
+        return None
+    return {r["id"]: {"name": r.get("name"), "type": r.get("type"), "material": r.get("material")}
+            for r in saved["rooms"]}
+
+
+def _discovery_rooms() -> dict:
+    """Habitaciones que se anuncian en Home Assistant."""
+    held = _held_rooms()
+    return _rooms_meta() if held is None else held
+
+
+def _note_saved_map():
+    """Recuerda qué mapa guardado está activo (los temporales no cuentan)."""
+    s = ctx.robot.state
+    if s.map_head_id and not cmap.making_map(s) and _held_rooms() is None:
+        ctx.house_maps.note_saved(s.map_head_id)
+
+
+def _refresh_discovery_rooms():
+    """Vuelve a anunciar las habitaciones en HA, solo si cambian: el robot manda el mapa cada pocos
+    segundos y se republicaba todo el descubrimiento cada 10 s (#30)."""
+    held = _held_rooms()
+    mid = ctx.robot.state.map_head_id if held is None else ctx.house_maps.saved_map()["id"]
+    sig = (mid, tuple(sorted((str(rid), r.get("name") or "") for rid, r in _discovery_rooms().items())))
+    if sig != ctx.last_disc_sig:
+        ctx.last_disc_sig = sig
+        ctx.mqtt.publish_discovery()
+
+
 _load_room_names()
 
 
@@ -582,6 +626,7 @@ def _ingest_report(rep: dict):
 # Puente MQTT opcional para Home Assistant (montado sobre el mismo robot). Solo se
 # activa si MQTT_HOST está definido; si no, todos sus métodos son no-ops.
 ctx.mqtt = MqttBridge(ctx.robot, ctx.schedules, env, _map_head_id, _rooms_meta, persist=_save_prefs)
+ctx.mqtt.held_rooms_provider = _held_rooms                    # con un mapa temporal, las del guardado
 ctx.mqtt.map_image_live = ctx.ui_prefs["map_image_live"]     # mapa en vivo como imagen: OFF por defecto
 ctx.mqtt.map_image_live_s = ctx.ui_prefs["map_image_interval"]  # intervalo del mapa en vivo, 5-30 s
 ctx.mqtt.view_provider = lambda: ctx.view_settings            # la imagen sale con la misma vista que la UI
@@ -1148,6 +1193,8 @@ async def lifespan(app: FastAPI):
         ctx.mqtt.publish_map_image()              # al acabar de limpiar vuelve a la imagen base
         if ctx.battery_health.update(ctx.robot.state):  # salud de batería: nueva limpieza/carga registrada
             ctx.mqtt.publish_battery()
+        if ctx.last_disc_sig is not None:     # guardar o descartar un mapa temporal cambia las habitaciones
+            _refresh_discovery_rooms()
         _apply_first_run_defaults()           # instalación nueva: OTA off + vaciado tras limpieza
         _ended = _track_session()             # limpieza terminada
         _fault = _track_faults()              # aviso/error nuevo
@@ -1210,7 +1257,7 @@ async def lifespan(app: FastAPI):
             _chg = True
         # cachea las habitaciones del mapa activo (para el backup y para restaurarlas si el
         # robot las pierde): id, nombre, tipo de estancia y tipo de suelo.
-        if _aid and _m.get("rooms"):
+        if _aid and _m.get("rooms") and not (LEGACY and cmap.making_map(ctx.robot.state)):
             _rooms = [{"id": r["id"], "name": r.get("name"), "type": r.get("type"),
                        "material": r.get("material")}
                       for r in _m["rooms"] if r.get("named", True) and r.get("id") is not None
@@ -1227,14 +1274,8 @@ async def lifespan(app: FastAPI):
             # robot (si no, al crear/activar un mapa se seguían viendo las zonas del anterior).
             asyncio.run_coroutine_threadsafe(broadcast_zones(), loop)
             asyncio.run_coroutine_threadsafe(broadcast_orders(), loop)
-        # el mapa trae las habitaciones -> refresca botones HA, pero solo si cambian (el robot manda
-        # el mapa cada pocos segundos y se republicaba todo el descubrimiento cada 10 s, #30)
-        _sig = (_aid, tuple(sorted((str(r.get("id")), r.get("name") or "")
-                                   for r in (getattr(ctx.robot, "map", None) or {}).get("rooms") or []
-                                   if r.get("named", True))))   # sin los segmentos temporales (#30)
-        if _sig != ctx.last_disc_sig:
-            ctx.last_disc_sig = _sig
-            ctx.mqtt.publish_discovery()
+        _note_saved_map()
+        _refresh_discovery_rooms()            # el mapa trae las habitaciones -> botones de HA
 
     # muestra el mapa guardado de la vez anterior aunque el robot aún no haya enviado uno
     if MODE == "real" and getattr(ctx.robot, "map", None) is None:
@@ -1539,6 +1580,8 @@ async def post_command(payload: dict):
             [float(x), float(y)] for x, y in payload["points"]]} if action in ("clean_zone", "clean_points") else None
     if action == "pending_map" and payload.get("save"):
         _request_map(3.0)                    # ya no es temporal: volver a leerlo, con sus habitaciones
+    if action == "reset_map" and not (isinstance(result, dict) and result.get("ok") is False):
+        ctx.house_maps.note_saved(0)         # el robot se queda sin mapa: no hay habitaciones que conservar
     _optimistic_state(action, payload)
     ctx.mqtt.note_web_command(action, payload)
     await broadcast()
