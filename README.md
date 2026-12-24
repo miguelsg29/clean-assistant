@@ -170,8 +170,8 @@ develop the interface without a Conga.
   per schedule. Mounted **on top of** the same
   robot (no second server). Activates on its own with HA's broker.
 - **The map as an image** (`image` entity **Conga Mapa imagen**), ready for a picture or
-  vacuum card, with the same colors and orientation as Clean Assistant. It's only published
-  when the map changes, so it's very light (~10 KB). Optional **live map** (Settings → House
+  vacuum card, with each room in its own color with its name, and the same orientation as Clean
+  Assistant. It's only published when the map changes, so it's very light (~30 KB). Optional **live map** (Settings → House
   maps): robot and path every 5–30 s (you choose) while cleaning. Its attributes include the pixel ↔ meter
   `calibration_points` for interactive map cards. Example:
   ```yaml

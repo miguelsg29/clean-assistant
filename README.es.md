@@ -168,8 +168,8 @@ para desarrollar la interfaz sin un Conga.
   horario. Montado **encima** del mismo robot (sin un segundo servidor). Se activa solo
   con el broker de HA.
 - **El mapa como imagen** (entidad `image` **Conga Mapa imagen**), lista para una tarjeta de
-  imagen o de aspiradora, con los mismos colores y orientación que Clean Assistant. Solo se
-  publica cuando cambia el mapa, así que es muy ligera (~10 KB). **Mapa en vivo** opcional
+  imagen o de aspiradora, con cada habitación de su color y con su nombre, y la misma orientación que Clean
+  Assistant. Solo se publica cuando cambia el mapa, así que es muy ligera (~30 KB). **Mapa en vivo** opcional
   (Ajustes → Mapas de la casa): robot y recorrido cada 5–30 s (lo eliges tú) mientras limpia. En sus atributos
   van los `calibration_points` píxel ↔ metros para tarjetas de mapa interactivas. Ejemplo:
   ```yaml

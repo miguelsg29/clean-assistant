@@ -802,7 +802,8 @@ class MqttBridge:
                 return
         sig = None
         if not live:
-            sig = (m.get("cells_b64"), json.dumps(m.get("stored_zones", []), sort_keys=True),
+            sig = (m.get("cells_b64"), [(r.get("id"), r.get("name")) for r in m.get("rooms") or []],
+                   json.dumps(m.get("stored_zones", []), sort_keys=True),
                    json.dumps(m.get("charger"), sort_keys=True), view.get("rot"), view.get("flip"))
             if not force and sig == self._img_sig and not self._img_was_live:
                 return
