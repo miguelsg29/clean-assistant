@@ -344,10 +344,15 @@ def _placeholder(rid, names: dict) -> bool:
     return rid in names or not any(names.values())
 
 
+def making_map(state) -> bool:
+    """El robot está creando un mapa, o tiene uno temporal sin guardar."""
+    return bool(state.pending_map or state.state == "mapping" or state.work_mode == 45)
+
+
 def hide_placeholders(m: dict, state) -> dict:
     """Mientras el robot crea un mapa (o tiene uno temporal sin guardar), sus zonas sin nombre
     cambian a cada momento: no se ofrecen como habitaciones. En un mapa guardado, sí."""
-    if state.pending_map or state.state == "mapping" or state.work_mode == 45:
+    if making_map(state):
         for r in m["rooms"]:
             if r.get("placeholder"):
                 r["named"] = r["placeholder"] = False

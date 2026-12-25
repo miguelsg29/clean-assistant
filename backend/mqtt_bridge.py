@@ -110,6 +110,7 @@ class MqttBridge:
         self.schedules = schedules
         self._map_head_id = map_head_id
         self._rooms = rooms_provider
+        self.held_rooms_provider = None   # habitaciones del mapa guardado si el actual es temporal (app.py)
         # ver el comentario sobre FAN_LABELS_NEW/FAN_LABELS_LEGACY: el significado real de
         # FAN["Off"] depende del backend (nuevo = apagado real; legacy = remapeado a "máximo").
         backend = (env("CONGA_BACKEND", "new") or "new").lower()
@@ -179,6 +180,14 @@ class MqttBridge:
         self.t_state = f"conga/{self.node}/state"
         self.t_cmd = f"conga/{self.node}/command"
         self.t_avail = f"conga/{self.node}/availability"
+
+    def _held_rooms(self):
+        return self.held_rooms_provider() if self.held_rooms_provider else None
+
+    def _disc_rooms(self) -> dict:
+        """Habitaciones que se anuncian en HA: con un mapa temporal, las del último guardado."""
+        held = self._held_rooms()
+        return (self._rooms() if held is None else held) or {}
 
     def _current_uid(self) -> str:
         """Identidad del dispositivo en HA. Usa el DID REAL del robot (capturado por
@@ -475,7 +484,7 @@ class MqttBridge:
 
         # botones de limpieza por habitación (del mapa vivo). El nombre de la habitación es
         # DATO del usuario y no se traduce (igual que en la web); solo "Limpiar"/"Habitación".
-        for rid, meta in (self._rooms() or {}).items():
+        for rid, meta in self._disc_rooms().items():
             rname = (meta or {}).get("name") or f"{t(lang, 'Habitación')} {rid}"
             self._disc("button", f"{uid}_room_{rid}", {
                 "name": f"{t(lang, 'Limpiar')} {rname}", "unique_id": f"{uid}_room_{rid}",
@@ -486,7 +495,7 @@ class MqttBridge:
         self._disc("button", f"{uid}_clean_all", {
             "name": t(lang, "Limpiar toda la casa"), "unique_id": f"{uid}_clean_all",
             "command_topic": self.t_cmd, "payload_press": "start", "icon": "mdi:home"})
-        if self.due_provider and self._rooms():      # las que llevan varios días sin limpiarse
+        if self.due_provider and self._disc_rooms():      # las que llevan varios días sin limpiarse
             self._disc("button", f"{uid}_clean_due", {
                 "name": t(lang, "Limpiar lo que toca"), "unique_id": f"{uid}_clean_due",
                 "command_topic": self.t_cmd, "payload_press": "clean_due", "icon": "mdi:calendar-check"})
@@ -576,7 +585,7 @@ class MqttBridge:
                 "icon": "mdi:play-box-multiple"})
 
         self.publish_state()
-        self.log(f"[MQTT] autodiscovery publicado ({len(self._rooms() or {})} hab., "
+        self.log(f"[MQTT] autodiscovery publicado ({len(self._disc_rooms())} hab., "
                  f"{len(active_plans)} horario(s) del mapa activo)")
 
     def _clear_discovery(self, uid: str):
@@ -596,7 +605,7 @@ class MqttBridge:
         for key in ("main_brush", "side_brush", "filter", "dishcloth"):
             objs.append(("sensor", f"{uid}_cons_{key}"))
             objs.append(("button", f"{uid}_creset_{key}"))   # botones de reset (faltaban -> dejaban un device fantasma)
-        for rid in (self._rooms() or {}):
+        for rid in self._disc_rooms():
             objs.append(("button", f"{uid}_room_{rid}"))
         for key in ("fan", "water", "mop", "mode", "base_type"):
             objs.append(("select", f"{uid}_sel_{key}"))
@@ -1015,7 +1024,7 @@ class MqttBridge:
         uid = self.uid
         if obj.startswith(f"{uid}_room_"):
             rid = obj[len(f"{uid}_room_"):]
-            if rid not in {str(r) for r in (self._rooms() or {})}:
+            if rid not in {str(r) for r in self._disc_rooms()}:
                 self._pub(topic, "")
                 self.log(f"[MQTT] retirada habitación obsoleta de HA ({obj})")
         elif obj.startswith(f"{uid}_sched_") or obj.startswith(f"{uid}_planrun_"):
@@ -1180,6 +1189,9 @@ class MqttBridge:
 
     def _clean_rooms(self, rids: list):
         """Limpia esas habitaciones con los ajustes de los selectores de HA."""
+        if self._held_rooms() is not None:     # esos ids no son los del mapa temporal del robot
+            self.log("[MQTT] limpiar habitaciones: el robot está en un mapa temporal; guárdalo o descártalo antes")
+            return
         if self.pre_clean_resend:
             self.pre_clean_resend()
         self._cmd(cmd.fan(self.prefs["fan"]))

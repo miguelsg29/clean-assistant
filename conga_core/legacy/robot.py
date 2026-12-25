@@ -66,6 +66,7 @@ MODE_OPS = {2: OP_MOP, 1: OP_EDGE, 5: OP_SPIRAL}   # commands.CLEAN_MODES: Frega
 _MOP_MODES = {36, 37, 38, 40}
 _EDGE_MODES = {25, 26, 27, 29}
 _SPIRAL_MODES = {20, 23}
+SAVE_ECHO_S = 10                       # avisos de mapa pendiente que aún llegan tras responder (cada ~5 s)
 LOCK_EVERY_S = 60                      # la nube real retoma el control (0x1079) cada ~1 min
 # TCP keepalive: un robot que desaparece sin cerrar la conexión (apagado, sin WiFi) deja el recv()
 # bloqueado para siempre; con keepalive el sistema lo detecta en ~60 s y la conexión se cierra
@@ -177,6 +178,8 @@ class LegacyRobot:
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
         self._cells_src = self._cells = None   # rejilla decodificada (para cleaning_room)
         self._last_zones = None
+        self._last_map = None          # (id, sin guardar, habitaciones): puede cambiar sin que cambie la rejilla
+        self._map_answered = None      # cuándo se envió guardar/descartar (ver SAVE_ECHO_S)
         self._trail_last = None
         self._trail_map = None
         self._diag = {"quiet": 0, "info": 0, "orders": 0}
@@ -295,9 +298,13 @@ class LegacyRobot:
             return self._send("DEVICE_CONTROL_LOCK_REQ", {})
         elif c == "setSaveMap":                            # guardar/descartar el mapa nuevo pendiente
             self.state.pending_map = False
+            self._map_answered = time.monotonic()
             self._notify()
-            return self._send("DEVICE_MAPID_SET_SAVEWAITINGMAP_INFO_REQ",
-                              {1: 1 if control.get("isSave", 1) else 0})
+            r = self._send("DEVICE_MAPID_SET_SAVEWAITINGMAP_INFO_REQ",
+                           {1: 1 if control.get("isSave", 1) else 0})
+            if r.get("ok") is False:
+                self._map_answered = None          # no ha salido: el próximo aviso sí cuenta
+            return r
         elif c == "legacy_goto":                           # ir a un punto (GoToLocation de Congatudo)
             return self._in_background(self._goto, float(control["x"]), float(control["y"]))
         elif c == "legacy_reset_map":                      # reiniciar el mapa (MapReset de Congatudo)
@@ -756,7 +763,10 @@ class LegacyRobot:
         elif op == "DEVICE_MAPID_PUSH_CHARGE_POSITION_INFO":
             self._lmap["charger"] = mapdecode.decode_charge_position(pkt.payload)
         elif op == "DEVICE_MAPID_PUSH_HAS_WAITING_BE_SAVED":
-            self.log("  [legacy] el robot tiene un mapa nuevo pendiente de guardar")
+            if self._map_answered is not None and time.monotonic() - self._map_answered < SAVE_ECHO_S:
+                return                         # se cruzó con la respuesta; si no se guardó, insistirá
+            if not self.state.pending_map:     # el robot lo repite cada ~5 s: solo se avisa una vez
+                self.log("  [legacy] el robot tiene un mapa nuevo pendiente de guardar")
             self.state.pending_map = True
             self._notify()
         elif op == "DEVICE_ORDERLIST_GETTING_RSP":       # horarios guardados en el robot
@@ -874,8 +884,9 @@ class LegacyRobot:
         self._accumulate_trail()
         self._update_cleaning_room()
         zsig = json.dumps(self.map.get("stored_zones", []), sort_keys=True)
-        if self.map["cells_b64"] != self._last_cells or zsig != self._last_zones:
-            self._last_cells, self._last_zones = self.map["cells_b64"], zsig
+        msig = (mid, cmap.making_map(self.state), [(x["id"], x["name"]) for x in self.map["rooms"]])
+        if self.map["cells_b64"] != self._last_cells or zsig != self._last_zones or msig != self._last_map:
+            self._last_cells, self._last_zones, self._last_map = self.map["cells_b64"], zsig, msig
             self._fire(self.on_map)
         else:
             self._fire(self.on_pose)
