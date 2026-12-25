@@ -100,12 +100,19 @@ def _hhmm_to_min(hhmm) -> int:
     return int(h) * 60 + int(m)
 
 
+def main_node(env) -> str:
+    """Nombre en los topics del robot principal: MQTT_NODE o el de siempre."""
+    return _safe_id((env("MQTT_NODE") or "").strip()) or DEFAULT_NODE
+
+
 class MqttBridge:
     """Puente Home Assistant. `rooms_provider` devuelve {room_id: {'name': ...}}
     (habitaciones del mapa vivo); `map_head_id` es un callable -> int."""
 
     def __init__(self, robot, schedules, env, map_head_id, rooms_provider, log=print,
-                 persist=None):
+                 persist=None, node=None, other_uids=()):
+        """`node`: nombre en los topics de un robot que no es el principal (#48); sin él, el de siempre.
+        `other_uids`: dispositivos de los demás robots de esta instalación, que no se deben retirar."""
         self.robot = robot
         self.schedules = schedules
         self._map_head_id = map_head_id
@@ -126,14 +133,17 @@ class MqttBridge:
         self.port = int(env("MQTT_PORT", "1883") or 1883)
         self.user = env("MQTT_USER")
         self.password = env("MQTT_PASS") or env("MQTT_PASSWORD")
-        self._env_did = env("ROBOT_DID", "123456")
+        self._other_uids = set(other_uids)
+        self._secondary = node is not None
+        # el DID del entorno es el del robot principal: a otro robot no se le puede atribuir
+        self._env_did = env("ROBOT_DID", "123456") if node is None else "0"
         # nombre de este robot en los topics (conga/<nodo>/...). Con varias instalaciones en el mismo
         # broker, cada una necesita el suyo (MQTT_NODE); si no, comparten estado y comandos
-        self.node = _safe_id((env("MQTT_NODE") or "").strip()) or DEFAULT_NODE
+        self.node = node or main_node(env)
         self.uid = self._current_uid()
         self._published_uid = None
         self._disc_cache = {}            # topic de config -> último payload publicado (ver _pub)
-        self._legacy_cleaned = False   # limpieza única de "Congas fantasma" de identidades antiguas
+        self._legacy_cleaned = self._secondary   # limpieza única de "Congas fantasma" de identidades antiguas
         self._avail_state = None        # disponibilidad publicada ("online"/"offline")
         self._avail_timer = None        # temporizador de gracia antes de anunciar offline
         self._map_pub_ts = 0.0          # último publish del mapa por MQTT (para acotar frecuencia)
@@ -338,7 +348,7 @@ class MqttBridge:
         # y dejaba un segundo dispositivo con solo esos 4 botones. Se limpia una vez por arranque.
         if not self._legacy_cleaned:
             self._legacy_cleaned = True
-            for legacy in {"conga_0", "conga_123456", f"conga_{self._env_did}"} - {uid}:
+            for legacy in {"conga_0", "conga_123456", f"conga_{self._env_did}"} - {uid} - self._other_uids:
                 self._clear_discovery(legacy)
         lang = self._lang()
         dev_name, dev_model = self._model_names()
@@ -1053,6 +1063,11 @@ class MqttBridge:
                     time.sleep(1)
                     self._disc_cache.clear()     # HA reiniciado: hay que volver a anunciarlo todo
                     self.publish_discovery()
+                return
+
+            # el nodo de un robot añadido pudo ser antes de otro: una orden que el broker tuviera guardada
+            # no se le ha dado a este
+            if self._secondary and getattr(msg, "retain", False):
                 return
 
             if topic == f"conga/{node}/room_command":

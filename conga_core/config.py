@@ -125,6 +125,17 @@ class RobotConfig:
         cfg.apply_identity(load_identity(cfg.identity_path))   # identidad capturada de la nube (si existe) manda
         return cfg
 
+    @classmethod
+    def for_secondary(cls, ident: dict, data_dir: str, main: "RobotConfig") -> "RobotConfig":
+        """Un robot que no es el principal (#48). Quién es sale SOLO de `ident`, su identity.json: el entorno
+        describe al principal, y con sus IDs o su JWT este robot recibiría la identidad de otro. Del
+        principal toma lo que es del servidor: puerto, certificados y nube."""
+        cfg = cls(did=0, userid=0, sn="", mac="", data_dir=data_dir, listen_port=main.listen_port,
+                  cert_path=main.cert_path, key_path=main.key_path, cloud_ip=main.cloud_ip,
+                  cloud_host=main.cloud_host, cloud_port=main.cloud_port)
+        cfg.apply_identity(ident)
+        return cfg
+
     def apply_identity(self, ident: dict):
         """Aplica una identidad capturada (auto-provisión) sobre los IDs del robot."""
         if not ident:
