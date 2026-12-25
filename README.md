@@ -511,6 +511,7 @@ Clean Assistant is free and 100% local. If it's useful to you, you can support d
 Thank you to everyone who has supported Clean Assistant:
 
 - [@miajed](https://github.com/miajed) — the project's very first supporter ☕
+- An anonymous supporter ☕
 
 ## License
 

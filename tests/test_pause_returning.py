@@ -25,9 +25,28 @@ r._query_startup = lambda: None; r._notify = lambda: None
 from conga_core.state import RobotState
 r.state = RobotState()
 
-r._apply_report({"workMode": 10, "chargeStatus": 0, "faultCode": 0})      # acabó las habitaciones
+# el 7090 en 10 (acabó las habitaciones) ignora la pausa: se le manda cancelar la vuelta
+r._apply_report({"workMode": 10, "chargeStatus": 0, "faultCode": 0})
 assert r.state.state == "cleaning"
 r.command(cmd.pause())
+assert sent == [cmd.cancel_home()], sent
+# el 10 llega justo después de la pausa: igual, y una sola vez
+r._apply_report({"workMode": 1, "chargeStatus": 0}); sent.clear(); r.command(cmd.pause())
+r._apply_report({"workMode": 10, "chargeStatus": 0}); r._apply_report({"workMode": 10, "chargeStatus": 0})
+assert sent == [cmd.pause(), cmd.cancel_home()], sent
+# si entre medias se reanudó, el 10 es el final normal de la limpieza
+r._apply_report({"workMode": 1, "chargeStatus": 0}); r.command(cmd.pause()); r.command(cmd.resume()); sent.clear()
+r._apply_report({"workMode": 10, "chargeStatus": 0})
+assert sent == [], sent
+# ya en la base sigue unos segundos en 10, y otros modelos (6090, #9) usan el 10 limpiando: pausa normal
+r._apply_report({"workMode": 10, "chargeStatus": 1}); r.command(cmd.pause())
+r.cfg.project_type = "CECOTECCRL30S-1001"; r._pause_ts = 0.0
+r._apply_report({"workMode": 10, "chargeStatus": 0}); r.command(cmd.pause())
+r._apply_report({"workMode": 10, "chargeStatus": 0})
+assert sent == [cmd.pause(), cmd.pause()], sent
+r.cfg.project_type = "CECOTECCRL30V-7003"
+
+r._apply_report({"workMode": 1, "chargeStatus": 0}); r.command(cmd.pause())
 sent.clear()
 r._apply_report({"workMode": 5, "chargeStatus": 0, "faultCode": 0})       # se va a la base
 assert sent == [cmd.cancel_home()], sent

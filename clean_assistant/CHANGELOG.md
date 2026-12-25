@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.39.8
+- **La imagen del mapa en Home Assistant muestra cada habitación con su color y su nombre.** Antes, tras una limpieza
+  completa, salía toda gris. También es más grande y se lee bien con el tema claro y el oscuro. Gracias a @NotasAnte.
+- **Home Assistant conserva las habitaciones mientras el robot está en un mapa temporal** (por ejemplo, si se pierde a
+  media limpieza). Hasta que lo guardes o lo descartes, sus botones de habitación no hacen nada, para no limpiar donde
+  no toca. Gracias a @NotasAnte (#12).
+- **Arreglado: una orden enviada justo mientras se contestaba al robot podía cortar la conexión** (`RECORD_LAYER_FAILURE`
+  en el registro). Gracias a @jguillen-lab.
+- **Conga 7090: la pausa ya debería detenerlo cuando ha acabado las habitaciones** y va a volver a la base. Gracias a
+  @Nachox07 por las pruebas (#37). Queda parado, no en pausa: «Reanudar» no continúa esa limpieza.
+- Preparación interna para manejar varios robots, sin cambios si tienes uno. Gracias a @jguillen-lab (#48).
+
 ## 0.39.7
 - **Arreglado: algunas limpiezas se guardaban en Actividad sin sus habitaciones o como «Toda la casa».** Pasaba si un
   aviso (por ejemplo, «Depósito de agua bajo») llegaba justo cuando empezaba la limpieza.

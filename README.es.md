@@ -517,6 +517,7 @@ comprar más robots para dar soporte a otros modelos): ☕ **[ko-fi.com/miguelsg
 Gracias a todas las personas que han apoyado Clean Assistant:
 
 - [@miajed](https://github.com/miajed) — el primer apoyo que recibió el proyecto ☕
+- Una persona anónima ☕
 
 ## Licencia
 

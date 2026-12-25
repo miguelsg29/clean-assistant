@@ -84,11 +84,14 @@ class RealRobot:
                 control = cmd.pause_area()
             elif self.state.work_mode == 7 and self._points:      # limpiando puntos: ídem
                 control = dict(self._points, ctrl_value=2)
+            elif self._ignores_pause():
+                self.log("  [robot] ya ha acabado las habitaciones e ignoraría la pausa: lo paro")
+                control = cmd.cancel_home()
         elif control == cmd.resume() and self.state.work_mode == 31:
             control = cmd.start_area()
         elif control == cmd.resume() and self.state.work_mode == 9 and self._points:
             control = dict(self._points, ctrl_value=1)
-        elif control.get("control") == "set_mode" and control.get("type") in (0, 3):
+        elif control == cmd.resume() or (control.get("control") == "set_mode" and control.get("type") in (0, 3)):
             self._pause_ts = 0.0
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_ORDER and self.state.map_head_id):
@@ -158,6 +161,12 @@ class RealRobot:
 
     ONEOFF_START_TIMEOUT_S = 300
     PAUSE_TO_RETURN_S = 15
+
+    def _ignores_pause(self) -> bool:
+        """El 7090, al acabar las habitaciones, pasa a workMode 10 e ignora la pausa; cancelar la vuelta
+        sí lo para, en 1 s (#37, @Nachox07). Solo ese modelo: el 6090 usa el 10 a mitad de limpieza (#9)."""
+        return (self.cfg.project_type == "CECOTECCRL30V-7003" and self.state.work_mode == 10
+                and self.state.state == "cleaning")
 
     def _note_planned(self, control: dict):
         """Apunta qué habitaciones se han pedido limpiar (desde CA, HA o la app oficial). Algunos
@@ -962,10 +971,11 @@ class RealRobot:
         # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
         # (workMode 10), ignora la pausa y se va a buscar la base. Lo único que lo para es cancelar
         # la vuelta, así que se envía sola (#37, @Nachox07). Sirve para la web y para HA.
-        if (self.state.state == "returning" and prev != "returning"
+        # Lo mismo si pasa a 10 justo después de la pausa, sin esperar a que vuelva.
+        if (((self.state.state == "returning" and prev != "returning") or self._ignores_pause())
                 and time.time() - getattr(self, "_pause_ts", 0.0) < self.PAUSE_TO_RETURN_S):
             self._pause_ts = 0.0
-            self.log("  [robot] la pausa no lo detuvo (vuelve a la base): cancelo la vuelta")
+            self.log(f"  [robot] la pausa no lo detuvo (workMode {self.state.work_mode}): cancelo la vuelta")
             self.command(cmd.cancel_home())
         if self.state.state != prev:
             wm = data.get("workMode")
