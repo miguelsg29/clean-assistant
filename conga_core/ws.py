@@ -4,9 +4,13 @@ El robot es el cliente WS (sus frames van enmascarados); nosotros somos el
 servidor (respondemos sin máscara). Portado del puente probado.
 """
 from __future__ import annotations
+import base64
+import hashlib
 import struct
 import threading
 import weakref
+
+from .config import WS_MAGIC
 
 
 def recv_exact(sock, n):
@@ -27,6 +31,23 @@ def recv_http_headers(sock):
             break
         buf += c
     return buf
+
+
+def accept(sock) -> bool:
+    """Handshake WebSocket con el robot. False si lo que llega no lo es."""
+    req = recv_http_headers(sock)
+    key = None
+    for l in req.split(b"\r\n"):
+        if l.lower().startswith(b"sec-websocket-key:"):
+            key = l.split(b":", 1)[1].strip().decode()
+    if not key:
+        return False
+    accept = base64.b64encode(
+        hashlib.sha1((key + WS_MAGIC).encode()).digest()).decode()
+    sock.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                  "Connection: Upgrade\r\n"
+                  f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
+    return True
 
 
 # Mensajes fragmentados a medio recibir, por conexión: sock -> (opcode, [trozos], tamaño)

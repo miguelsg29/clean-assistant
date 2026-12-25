@@ -5,6 +5,7 @@ sys.path.insert(0, ROOT)
 import socket, ssl, subprocess, tempfile, threading, time
 from conga_core.config import RobotConfig
 from conga_core.robot import RealRobot
+from conga_core.server import RobotServer
 from conga_core import net
 
 d = tempfile.mkdtemp()
@@ -12,13 +13,13 @@ cert, key = os.path.join(d, "c.pem"), os.path.join(d, "k.pem")
 subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", key, "-out", cert, "-days", "2",
                 "-nodes", "-subj", "/CN=prueba"], check=True, capture_output=True,
                env=dict(os.environ, MSYS_NO_PATHCONV="1"))
-r = RealRobot(RobotConfig(did=111, cert_path=cert, key_path=key), logger=lambda m: None)
+r = RobotServer([RealRobot(RobotConfig(did=111, cert_path=cert, key_path=key), logger=lambda m: None)])
 r.HANDSHAKE_S = 1.5
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(cert, key)
 srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(5)
 kept = []
 r_enable = net.enable_keepalive
-import conga_core.robot as R
+import conga_core.server as R
 R.enable_keepalive = lambda s: (r_enable(s), kept.append(s.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)))
 threading.Thread(target=r._accept_loop, args=(srv, ctx), daemon=True).start()
 addr = srv.getsockname()

@@ -8,20 +8,18 @@ Portado del puente MQTT probado (conga_mqtt_bridge.py), encapsulado en una clase
 """
 from __future__ import annotations
 import base64
-import hashlib
 import json
 import os
 import socket
 import ssl
-import subprocess
 import threading
 import time
 
 from . import jsonstore, ws
 from . import commands as cmd
 from . import map as cmap
-from .config import WS_MAGIC, RobotConfig, load_identity, real_mac, real_sn, save_identity
-from .net import enable_keepalive
+from .config import RobotConfig, load_identity, real_mac, real_sn, save_identity
+from .server import RobotServer
 from .state import RobotState, WARN_MESSAGES
 
 
@@ -72,8 +70,7 @@ class RealRobot:
 
     # ---------------- interfaz común (como MockRobot) ----------------
     def start(self):
-        self._ensure_certs()
-        threading.Thread(target=self._serve, daemon=True).start()
+        RobotServer([self]).start()
 
     def command(self, control: dict) -> dict:
         """Envía un objeto `control` al robot (envuelto en to_bind)."""
@@ -230,110 +227,20 @@ class RealRobot:
             self.command(cmd.delete_order(o["orderid"]))
             self._remember_oneoff(o["orderid"], False)
 
-    # ---------------- servidor ----------------
-    def _ensure_certs(self):
-        cp, kp = self.cfg.cert_path, self.cfg.key_path
-        if os.path.exists(cp) and os.path.exists(kp) and self._cert_has_san(cp):
-            return
-        self.log(f"[cert] generando certificados autofirmados (con SAN) en {cp}/{kp}...")
-        # El robot VALIDA el hostname del certificado al conectar por TLS a CADA servicio:
-        # control (tcp-cecotec), OTA (cecotec-ota/eu-ota) e historial (web-eu/web-cecotec).
-        # Con un cert de solo CN=tcp-cecotec, el robot ACEPTA el control pero RECHAZA el OTA
-        # (hostname distinto) y se queda en bucle sin poder arrancar. El SAN con comodines
-        # cubre todos los subdominios de Cecotec, así el mismo cert vale para todo.
-        san = ("subjectAltName=DNS:tcp-cecotec.3irobotix.net,DNS:web-eu.3irobotix.net,"
-               "DNS:cecotec-ota.3irobotix.net,DNS:eu-ota.3irobotix.net,"
-               "DNS:web-cecotec.3irobotix.net,DNS:*.3irobotix.net,DNS:*.3irobotics.net")
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048",
-                        "-keyout", kp, "-out", cp, "-days", "3650", "-nodes",
-                        "-subj", "/CN=tcp-cecotec.3irobotix.net", "-addext", san],
-                       check=True, capture_output=True)
-
-    def _cert_has_san(self, cp):
-        """True si el cert ya trae el SAN de Cecotec. Sirve para no regenerar en cada
-        arranque, pero SÍ actualizar un cert antiguo que solo tenía CN=tcp-cecotec (sin SAN),
-        que hacía que el robot no completara el OTA."""
+    # ---------------- conexión ----------------
+    def _handle_conn(self, tls, timer=None, login=None):
+        """Atiende una conexión hasta que se cierra. `login`: (opcode, mensaje) ya leído, si RobotServer
+        ha tenido que mirarlo para saber de qué robot es; el WebSocket está entonces establecido."""
         try:
-            r = subprocess.run(["openssl", "x509", "-in", cp, "-noout", "-ext",
-                                "subjectAltName"], capture_output=True, text=True)
-            return "3irobotix" in (r.stdout or "")
-        except Exception:
-            return True    # si no puedo comprobarlo, no regenero (no rompo un cert válido)
-
-    def _serve(self):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(certfile=self.cfg.cert_path, keyfile=self.cfg.key_path)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        try:
-            ctx.set_ciphers("ALL:@SECLEVEL=0")
-        except Exception:
-            pass
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("0.0.0.0", self.cfg.listen_port))
-        s.listen(5)
-        self.log(f"[robot] servidor escuchando en 0.0.0.0:{self.cfg.listen_port}")
-        self._accept_loop(s, ctx)
-
-    def _accept_loop(self, s, ctx):
-        while True:
-            try:
-                raw, addr = s.accept()
-            except OSError as e:
-                if s.fileno() < 0:           # servidor cerrado
+            if login is None:
+                try:
+                    ok = ws.accept(tls)
+                finally:
+                    if timer:
+                        timer.cancel()
+                if not ok:
+                    tls.close()
                     return
-                self.log(f"  [robot] no se pudo aceptar una conexión: {e}")
-                time.sleep(1)
-                continue
-            self.log(f"[robot] conexión desde {addr[0]}")
-            threading.Thread(target=self._start_conn, args=(raw, ctx), daemon=True).start()
-
-    # tiempo para completar TLS + WebSocket. Una conexión que no manda nada (un escáner de puertos,
-    # un robot que se apaga justo al conectar) se corta al cumplirse
-    HANDSHAKE_S = 20
-
-    def _start_conn(self, raw, ctx):
-        """TLS en el hilo de la conexión: antes se hacía en el bucle que las acepta, y una conexión
-        que no decía nada dejaba esperando a todas las demás, incluida la del robot."""
-        enable_keepalive(raw)
-        try:
-            tls = ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
-        except Exception as e:
-            self.log(f"  [robot] TLS error: {e}")
-            raw.close()
-            return
-        # con temporizador y no con settimeout(): al firmware del robot no le sienta bien un
-        # handshake con timeout (se quedaba colgado, ver cloud_stub.py)
-        timer = threading.Timer(self.HANDSHAKE_S, self._cut, args=(tls,))
-        timer.daemon = True
-        timer.start()
-        try:
-            tls.do_handshake()
-        except Exception as e:
-            timer.cancel()
-            self.log(f"  [robot] TLS error: {e}")
-            tls.close()
-            return
-        self._handle_conn(tls, timer)
-
-    @staticmethod
-    def _cut(tls):
-        """Corta la conexión por debajo de TLS: la lectura que estuviera esperando termina."""
-        try:
-            socket.socket.shutdown(tls, socket.SHUT_RDWR)
-        except OSError:
-            pass
-
-    def _handle_conn(self, tls, timer=None):
-        try:
-            try:
-                ok = self._handshake(tls)
-            finally:
-                if timer:
-                    timer.cancel()
-            if not ok:
-                tls.close()
-                return
             self.log("  [robot] conectado")
             if self.link == "cloud":
                 cloud = None
@@ -343,7 +250,7 @@ class RealRobot:
                     self.log(f"  [cloud] nube no accesible ({e}); sigo en LOCAL esta sesión")
                 if cloud:
                     self._new_session()
-                    self._relay_cloud(tls, cloud)   # bloquea hasta cerrar; la app oficial funciona
+                    self._relay_cloud(tls, cloud, login)   # bloquea hasta cerrar; la app oficial funciona
                     return
                 if not self.cfg.configured:
                     # sin identidad real NO se puede hacer de nube: el login iría con el DID de
@@ -358,7 +265,8 @@ class RealRobot:
                 # si la nube falla, cae al impersonador local (abajo)
             while True:
                 self._take_session(tls, only_if_free=True)
-                opcode, payload = ws.read_frame(tls)
+                opcode, payload = login or ws.read_frame(tls)
+                login = None
                 if opcode is None or opcode == 0x8:
                     self.log("  [robot] desconectado")
                     break
@@ -479,7 +387,7 @@ class RealRobot:
         self.log(f"  [cloud] conectado a la nube real {self.cfg.cloud_ip}")
         return tls
 
-    def _relay_cloud(self, robot_tls, cloud):
+    def _relay_cloud(self, robot_tls, cloud, login=None):
         self.log("  [cloud] pasarela robot<->nube ACTIVA (la app oficial funciona)")
         with self._lock:
             self._sock = robot_tls
@@ -506,7 +414,8 @@ class RealRobot:
         threading.Thread(target=cloud_to_robot, daemon=True).start()
         try:
             while True:
-                op, pl = ws.read_frame(robot_tls)
+                op, pl = login or ws.read_frame(robot_tls)
+                login = None
                 if op is None or op == 0x8:
                     break
                 ws.send(cloud, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)), mask=True)
@@ -691,21 +600,6 @@ class RealRobot:
                     x.close()
             except Exception:
                 pass
-
-    def _handshake(self, tls) -> bool:
-        req = ws.recv_http_headers(tls)
-        key = None
-        for l in req.split(b"\r\n"):
-            if l.lower().startswith(b"sec-websocket-key:"):
-                key = l.split(b":", 1)[1].strip().decode()
-        if not key:
-            return False
-        accept = base64.b64encode(
-            hashlib.sha1((key + WS_MAGIC).encode()).digest()).decode()
-        tls.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                     "Connection: Upgrade\r\n"
-                     f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
-        return True
 
     def _notify(self):
         if self.on_update:

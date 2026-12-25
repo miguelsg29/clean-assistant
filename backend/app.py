@@ -1355,11 +1355,11 @@ async def lifespan(app: FastAPI):
     # redirigir por DNS los dominios de Cecotec a este servidor (ver cloud_stub.py).
     # Solo gen. nueva: la legacy no usa estos servicios TLS (su OTA es HTTP en otros puertos).
     if MODE == "real" and not LEGACY and not LOCAL_API:
-        def _on_report(rep):
+        def _on_report(rep, _robot):
             if _ingest_report(rep):
                 asyncio.run_coroutine_threadsafe(broadcast_history(), loop)
         try:
-            LocalCloud(ctx.robot.cfg.cert_path, ctx.robot.cfg.key_path,
+            LocalCloud(ctx.robot.cfg.cert_path, ctx.robot.cfg.key_path, [ctx.robot],
                        on_report=_on_report, on_identity=_auto_provision, logger=print).start()
         except Exception as e:
             print(f"[cloud-local] no se pudo arrancar: {e}")
