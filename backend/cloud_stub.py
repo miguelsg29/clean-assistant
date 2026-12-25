@@ -28,6 +28,8 @@ import ssl
 import threading
 from urllib.parse import urlparse, parse_qs
 
+from conga_core.server import find_robot
+
 # El directorio devuelto apunta al hostname del control; el DNS lo resuelve a ESTE servidor,
 # así el robot conecta al control local (9090) en vez de a la nube.
 CONTROL_HOST = "tcp-cecotec.3irobotix.net"
@@ -58,12 +60,14 @@ def _parse_identity(data: bytes) -> dict:
                         payload = json.loads(base64.urlsafe_b64decode(pad))
                         inner = json.loads(payload.get("value") or "{}")
                         if inner.get("id"):
-                            ident.setdefault("did", int(inner["id"]))
+                            ident["jwt_did"] = int(inner["id"])
                         fid = (inner.get("data") or {}).get("FACTORY_ID")
                         if fid:
                             ident["factory_id"] = str(fid)
                     except Exception:
                         pass
+        if "jwt_did" in ident:
+            ident.setdefault("did", ident["jwt_did"])      # manda el de la cabecera
         if body[:1] == b"{":                              # cuerpo JSON (OTA); el de historial es zlib
             try:
                 b = json.loads(body.split(b"\x00", 1)[0].decode("latin1"))
@@ -97,11 +101,15 @@ def _parse_report(path: str) -> dict:
 
 
 class LocalCloud:
-    """Suplanta OTA + subida de informes. `on_report(dict)` se llama por cada informe."""
+    """Suplanta OTA + subida de informes. `on_report(dict, robot)` se llama por cada informe.
 
-    def __init__(self, cert_path, key_path, on_report=None, on_identity=None, logger=print):
+    `robots`: los que se atienden. Con varios (#48), cada petición es del que tenga su DID o su SN: el
+    informe de un robot que no se reconoce no se guarda, para no meterlo en el historial de otro."""
+
+    def __init__(self, cert_path, key_path, robots, on_report=None, on_identity=None, logger=print):
         self.cert_path = cert_path
         self.key_path = key_path
+        self.robots = list(robots)
         self.on_report = on_report
         self.on_identity = on_identity     # on_identity(ident: dict, ip: str) -> auto-provisión local
         self.log = logger
@@ -143,6 +151,15 @@ class LocalCloud:
             except Exception:
                 pass
 
+    def _robot_for(self, ident: dict, complete=True):
+        """El robot que hace la petición, o None. Con uno solo es siempre él, diga lo que diga; con
+        varios no vale una petición cortada: medio DID puede ser el de otro."""
+        if len(self.robots) == 1:
+            return self.robots[0]
+        if not complete:
+            return None
+        return find_robot(self.robots, did=ident.get("did"), jwt_did=ident.get("jwt_did"), sn=ident.get("sn"))
+
     def _handle(self, conn, port=0):
         try:
             peer = conn.getpeername()[0]
@@ -163,17 +180,27 @@ class LocalCloud:
             data = conn.recv(65536)
             if not data:
                 return
+            # las cabeceras dicen de qué robot es: pueden llegar en varios trozos
+            try:
+                while b"\r\n\r\n" not in data and len(data) < 65536:
+                    more = conn.recv(65536 - len(data))
+                    if not more:
+                        break
+                    data += more
+            except socket.timeout:
+                pass
             path = ""
             try:
                 path = data.split(b"\r\n", 1)[0].split(b" ")[1].decode("latin1")
             except Exception:
                 pass
-            # auto-provisión local: aprende la identidad del propio robot de esta petición
-            if self.on_identity:
+            ident = _parse_identity(data)
+            robot = self._robot_for(ident, complete=b"\r\n\r\n" in data)
+            # auto-provisión local: aprende la identidad del propio robot de esta petición. Con varios no:
+            # se podrían mezclar los datos de dos
+            if self.on_identity and ident and len(self.robots) == 1:
                 try:
-                    ident = _parse_identity(data)
-                    if ident:
-                        self.on_identity(ident, peer)
+                    self.on_identity(ident, peer)
                 except Exception:
                     pass
             if "/upgrade/try_upgrade" in path:            # OTA: sin update + directorio local
@@ -187,7 +214,10 @@ class LocalCloud:
             else:
                 if "/sweeper-report/" in path and self.on_report:
                     try:
-                        self.on_report(_parse_report(path))
+                        if robot is None:
+                            self.log("[cloud-local] informe de un robot que no se reconoce: no se guarda")
+                        else:
+                            self.on_report(_parse_report(path), robot)
                     except Exception:
                         pass
                 else:

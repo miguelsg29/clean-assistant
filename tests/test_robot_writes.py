@@ -68,7 +68,7 @@ for name, payload in cases.items():
 frames = iter([(0x9, b"hola"), (None, None)])
 r._sock, sock = None, Sock()
 ws.read_frame = lambda s: next(frames)
-r._handshake = lambda s: True
+ws.accept = lambda s: True
 order_during(threading.Thread(target=r._handle_conn, args=(sock,)), sock, "un ping")
 
 # otra conexión no espera: una vieja que se ha quedado colgada escribiendo no retrasa a la nueva
