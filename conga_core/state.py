@@ -30,6 +30,7 @@ WARN_MESSAGES = {
     510: "Parachoques atascado o bloqueado",
     511: "No pudo llegar a la base: quita obstáculos alrededor",
     512: "Error al volver a la base",
+    513: "No pudo llegar al destino: elige un punto accesible",   # EXCEPTION_NAVIGATE_FAILED (4090)
     514: "Atascado: colócalo en la base de carga",
     515: "Base bloqueada: retira los obstáculos de alrededor",
     516: "Temperatura fuera de rango: espera a que se normalice",
