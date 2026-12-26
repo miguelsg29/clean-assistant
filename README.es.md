@@ -444,6 +444,9 @@ tiene que estar encendido para que salten.
 - Una peculiaridad del robot: si mandas **"ir a un punto"** a mitad de una limpieza y después
   **"volver a la base"**, el robot puede pasar varios minutos buscando la base (unos 15 en una
   prueba con un 4090) antes de llegar a ella por sí solo.
+- En un 4090 (05423), **la succión "Eco" apaga el ventilador** (solo giran los cepillos) y el robot
+  guarda como mucho **10 zonas prohibidas**. Medidas, comandos para comprobarlo en tu robot y más
+  peculiaridades: [Notas del Conga 4090](docs/conga-4090.es.md).
 
 **Aún no:** borrar mapas. Las zonas "sin fregona" no existen en esa
 generación. Home Assistant lo muestra como **"Conga 3xxx/4xxx (legacy)"**.

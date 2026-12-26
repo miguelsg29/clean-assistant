@@ -439,6 +439,9 @@ fire.
 - A robot-side quirk: sending **"go to a spot"** in the middle of a clean and then
   **"return to dock"** can leave the robot searching for the dock for several minutes (about
   15 in one test on a 4090) before it docks by itself.
+- On a 4090 (05423), **suction "Eco" turns the fan off** (only the brushes run) and the robot keeps at
+  most **10 no-go zones**. Measurements, commands to check your own robot and more quirks:
+  [Conga 4090 field notes](docs/conga-4090.md).
 
 **Not yet:** deleting maps. "No-mop" zones don't exist in that
 generation. Home Assistant shows it as **"Conga 3xxx/4xxx (legacy)"**.
