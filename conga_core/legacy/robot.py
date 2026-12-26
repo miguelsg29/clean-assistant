@@ -45,6 +45,9 @@ _RETURNING = {5, 10, 12, 27, 32, 38}
 _PAUSED = {4, 26, 31, 37}
 _CLEANING = {1, 6, 7, 9, 11, 20, 25, 30, 36}
 _MANUAL = {2}
+# Al acabar solo una limpieza completa, el 4090 vuelve a la base y se queda en workMode 11 con la
+# carga activa: sin esto seguía "limpiando" hasta la siguiente orden (visto en un 05423, #12)
+_DONE_CHARGING = 11
 _ZONE_MODES = {30, 31, 32, 35}  # workMode en modo zona (device-mode.mapper)
 _SPOT_MODES = {7, 9, 12, 14}    # workMode en modo punto
 ROOM_PLAN_ID = 2                # plan que usan @agnoc y la app para limpiar por habitaciones
@@ -88,6 +91,8 @@ def legacy_state(typ, mode, charging: bool, fault) -> str:
         return "returning"
     if mode in _PAUSED:
         return "paused"
+    if mode == _DONE_CHARGING and charging:
+        return "docked"
     if mode in _CLEANING:
         return "cleaning"
     if charging:
@@ -486,7 +491,18 @@ class LegacyRobot:
         self._send_recv("DEVICE_MAPID_SET_AREA_RESTRICTED_INFO_REQ",
                         self._area_info(head["map_head_id"], 0, areas),
                         "DEVICE_MAPID_SET_AREA_RESTRICTED_INFO_RSP")
+        # el robot acepta la lista aunque no le quepa entera (un 4090 se queda con 10 zonas y
+        # descarta el resto sin avisar): se compara con las que devuelve en el mapa
+        sent = sum(1 for _, pts in new if pts)
+        old = self._lmap.get("walls")
         self._request_map()
+        # no vale _send_recv: avisa al llegar la respuesta, antes de que _on_map la decodifique
+        self._wait_for(lambda: self._lmap.get("walls") is not old, 8.0)
+        if self._lmap.get("walls") is not old:
+            kept = sum(1 for _, pts in self._walls_raw() if pts)
+            if kept < sent:
+                self.log(f"  [legacy] OJO: el robot solo ha guardado {kept} de {sent} zonas prohibidas; "
+                         "las demás NO están protegidas (une o borra alguna)")
 
     def _send_recv(self, opname: str, fields: dict, rsp: str, timeout: float = 8.0) -> bool:
         """Envía y espera la respuesta `rsp` (como sendRecv de @agnoc)."""

@@ -320,6 +320,15 @@ STR: dict[str, dict[str, str]] = {
         "it": "Pulisci i sensori anticollisione e riprova",
         "nl": "Maak de antibotssensoren schoon en probeer opnieuw",
         "ca": "Neteja els sensors anticol·lisió i torna-ho a provar"},
+    "No pudo llegar al destino: elige un punto accesible": {
+        "en": "Couldn't reach the destination: pick a reachable spot",
+        "pt": "Não conseguiu chegar ao destino: escolhe um ponto acessível",
+        "fr": "Destination non atteinte : choisissez un point accessible",
+        "pl": "Nie udało się dotrzeć do celu: wybierz dostępny punkt",
+        "de": "Ziel nicht erreicht: Wähle einen erreichbaren Punkt",
+        "it": "Destinazione non raggiunta: scegli un punto accessibile",
+        "nl": "Bestemming niet bereikt: kies een bereikbaar punt",
+        "ca": "No ha pogut arribar a la destinació: tria un punt accessible"},
     "Reubicación fallida: elige un recorrido más corto": {
         "en": "Relocation failed: pick a shorter route", "pt": "Reposicionamento falhado: escolhe um percurso mais curto",
         "fr": "Repositionnement échoué : choisissez un trajet plus court",
