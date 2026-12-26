@@ -1329,7 +1329,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.8", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.9", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -2501,6 +2501,8 @@ def _init_robot(c: RobotContext):
     # restaura fan/water/mop/mode/twice/turbo guardados (si no hay nada guardado, se quedan los
     # DEFAULT_* / "Auto" de siempre)
     c.mqtt.prefs.update(c.loaded_clean_prefs)
+    if hasattr(c.robot, "clean_prefs"):
+        c.robot.clean_prefs = lambda: c.mqtt.prefs
     c.mqtt.due_provider = lambda: [r["id"] for r in _due_rooms()]   # botón «Limpiar lo que toca» en HA
     c.mqtt.pre_clean_resend = _resend_zones_and_prefs           # reenvío opcional (resend_before_clean)
     c.mqtt.ha_notify_provider = _on_mqtt_connectivity_change    # avisa a HA si se pierde la conexión MQTT

@@ -70,6 +70,17 @@ assert set(rp) == {"room_id", "windpower", "isDone", "room_material", "sweep_mod
                    "waterlevel", "carpet", "isExpland", "twiceclean", "isExist", "cleanmode",
                    "room_type"}, rp
 assert rp["room_id"] == 18 and rp["cleanmode"] == 3 and rp["sweep_mode"] == 0 and rp["waterlevel"] == 0, rp
+# «Fregado»: cleanmode 2 y el agua elegida, como las capturas de su app con agua Alta y Baja (#30, 26-dic)
+prefs = {"mode": "Fregado", "fan": "Turbo", "water": "Alto"}
+ru.clean_prefs = lambda: prefs
+def room():
+    ru.command(cmd.clean_rooms([18])); return sent[-1]["order"]["roomPer"][0]
+assert room() == dict(rp, windpower=3, waterlevel=13, cleanmode=2), sent[-1]     # recién reiniciado: lo guardado
+ru.command(cmd.water("Bajo")); ru.command(cmd.fan("Eco"))
+assert room() == dict(rp, windpower=1, waterlevel=11, cleanmode=2), sent[-1]     # lo último enviado manda
+ru.command(cmd.water("Off")); assert room()["waterlevel"] == 0, sent[-1]          # «sin agua» es 0, no 10
+prefs["mode"] = "Auto"; ru.command(cmd.water("Alto"))
+assert (room()["waterlevel"], room()["cleanmode"]) == (0, 3), sent[-1]            # en Auto, igual que antes
 assert "order_name" not in o["order"], o
 assert ru.planned_rooms[1] == [18], ru.planned_rooms      # para la actividad y «Habitación actual»
 ru._observe("nube->robot", json.dumps({"service": "x", "content": json.dumps(

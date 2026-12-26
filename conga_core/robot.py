@@ -45,6 +45,7 @@ class RealRobot:
         self.orders = []               # horarios REALES guardados en el robot (getOrder6090)
         self.planned_rooms = (0.0, [])   # (hora, ids) de la última limpieza por habitación pedida
         self.rooms_meta = lambda: {}   # {room_id: {name,type,material}} (app.py lo enlaza al mapa)
+        self.clean_prefs = lambda: {}  # ajustes elegidos en la web o HA: {mode,fan,water…} (lo enlaza app.py)
         self._oneoff = None            # horario inmediato pendiente de borrar {orderid, ts, started}
         self._prefs = {}               # últimos set_preference enviados {ctrltype: valor}
         self.on_update = None          # callback opcional (estado -> push)
@@ -104,10 +105,15 @@ class RealRobot:
             self.log("  [robot] este modelo limpia habitaciones con un horario inmediato (como su app)")
         elif (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_PLAN and self.state.map_head_id):
-            p = self._prefs
+            p, scrub = self._prefs, False
+            if self.cfg.project_type in cmd.ORDER_APP_SHAPE:      # su orden sí dice si es «Fregado» (#30)
+                saved = self.clean_prefs()
+                scrub = saved.get("mode") == "Fregado"
+                if scrub:       # tras un reinicio aún no se ha mandado ningún ajuste: valen los guardados
+                    p = {1: cmd.FAN.get(saved.get("fan"), 2), 2: cmd.WATER.get(saved.get("water"), 10), **p}
             control = cmd.run_plan(control.get("roomsID") or [], self.state.map_head_id,
                                    self.rooms_meta(), bool(control.get("clean_type")),
-                                   p.get(1, 2), p.get(2, 10), p.get(15, 0), self.cfg.project_type)
+                                   p.get(1, 2), p.get(2, 10), p.get(15, 0), self.cfg.project_type, scrub)
             self.log("  [robot] este modelo limpia habitaciones ejecutando un plan (como su app)")
         elif control.get("control") == "set_preference":
             self._prefs[control.get("ctrltype")] = control.get("value")

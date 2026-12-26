@@ -398,23 +398,27 @@ ROOMS_AS_PLAN = ("CECOTECCRL30V-7003", "CECOTECCRL30V-7004",   # 7004: Conga 709
 
 
 def run_plan(room_ids, map_head_id, rooms_meta=None, twice=False, fan=2, water=10, mop=0,
-             project_type=None):
+             project_type=None, scrub=False):
     """Limpieza de habitaciones YA como «ejecutar plan» (ver ROOMS_AS_PLAN). fan/water/mop son
-    los valores del robot (los últimos set_preference enviados)."""
+    los valores del robot (los últimos set_preference enviados). `scrub`: modo «Fregado» (solo lo usan
+    los modelos de ORDER_APP_SHAPE)."""
     plan = {"orderid": int(_time.time()), "name": "Clean Assistant",
             "rooms": [{"room": int(r), "fan": fan, "water": water, "mop": mop, "twice": twice}
                       for r in room_ids]}
     if project_type in ORDER_APP_SHAPE:
         # igual que el setRoomCleanPlan de la app del 3890 Ultra (log Cloud+Local de @gmontojo, #30):
-        # sin id, mapa, hora ni agua, y solo potencia, doble pasada y cleanmode por habitación
-        mode = ORDER_CLEANMODE.get(project_type, 0)
+        # sin id, mapa ni hora. Al fregar manda cleanmode 2 y el agua elegida (13 Alto, 11 Bajo; el robot
+        # pasa a workMode 36). En los demás modos el agua va a 0: con otra cosa puede pedir la mopa (522)
+        mode = CLEAN_MODES["Fregado"] if scrub else ORDER_CLEANMODE.get(project_type, 0)
+        water = _lvl(WATER, water)
+        level = water if scrub and water != WATER["Off"] else 0
         rooms_meta = rooms_meta or {}
         return {"control": "setRoomCleanPlan", "order": {
             "arealist": [], "orderid": 0, "enable": 0, "repeat": 0, "weekday": 0, "mapid": 0,
             "virwallList": [], "day_time": 0, "roomPer": [
                 {"room_id": int(r), "windpower": _lvl(FAN, fan), "isDone": False, "room_material": 0,
                  "sweep_mode": 0, "room_name": rooms_meta.get(int(r), {}).get("name", ""),
-                 "waterlevel": 0, "carpet": 0, "isExpland": False, "twiceclean": 1 if twice else 0,
+                 "waterlevel": level, "carpet": 0, "isExpland": False, "twiceclean": 1 if twice else 0,
                  "isExist": False, "cleanmode": mode, "room_type": 0} for r in room_ids]}}
     order = build_order(plan, map_head_id, rooms_meta, False, project_type)["order"]
     return {"control": "setRoomCleanPlan", "order": order}

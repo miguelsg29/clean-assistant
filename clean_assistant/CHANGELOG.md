@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.39.9
+- **Conga 3890 Ultra: al limpiar por habitación en «Fregado», el robot recibe ese modo y el nivel de agua elegido.**
+  Antes se le mandaba siempre «sin agua». Gracias a @gmontojo por las capturas (#30).
+- **Conga 4090: una limpieza completa acabada ya no sigue saliendo como «limpiando»** con el robot en la base. Gracias
+  a @carlosinfantes (#63).
+- El aviso 513 ya tiene texto («No pudo llegar al destino»), y en los Conga antiguos se avisa en el registro si el
+  robot no guarda todas las zonas prohibidas: un 4090 solo admite 10. Hay notas nuevas en `docs/conga-4090.es.md`.
+- Preparación interna para manejar varios robots, sin cambios si tienes uno. Gracias a @jguillen-lab (#48).
+
 ## 0.39.8
 - **La imagen del mapa en Home Assistant muestra cada habitación con su color y su nombre.** Antes, tras una limpieza
   completa, salía toda gris. También es más grande y se lee bien con el tema claro y el oscuro. Gracias a @NotasAnte.
