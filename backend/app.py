@@ -148,12 +148,8 @@ else:
 
 # estado de este robot: almacenes (zonas, horarios, mapas, historial, batería, sensores), sesión,
 # preferencias y puente MQTT. Un solo robot por instalación, con sus datos en DATA_DIR (#48).
+# Se termina de preparar al final del módulo, en _init_robot.
 ctx = RobotContext(robot=robot, data_dir=DATA_DIR)
-
-clients: set[WebSocket] = set()
-ctx.schedules.project_type = lambda: getattr(getattr(ctx.robot, "cfg", None), "project_type", None)
-if hasattr(ctx.robot, "rooms_meta"):
-    ctx.robot.rooms_meta = lambda: _rooms_meta()
 
 # ------- valores por defecto de PRIMER ARRANQUE (solo instalación nueva) -------
 # En una instalación nueva se aplican una vez: actualizaciones automáticas (OTA) desactivadas
@@ -166,12 +162,6 @@ _STATE_FILES = ("link.json", "maps.json", "schedules.json", "zones.json",
 def _is_fresh_install() -> bool:
     """True si no hay NINGÚN dato previo de Clean Assistant (instalación desde cero)."""
     return not any(os.path.exists(ctx.data(n)) for n in _STATE_FILES)
-
-
-# done: ya resuelto; apply: aplicar los defaults al conectar; notice: avisar en la interfaz.
-# Se decide al importar (más abajo) y los defaults se aplican al conectar el robot.
-ctx.first_run = {"done": os.path.exists(ctx.firstrun_path), "apply": False, "notice": False}
-ctx.first_run["notice"] = bool(jsonstore.load(ctx.firstrun_path, {}).get("notice"))
 
 
 def _mark_first_run_done(notice: bool = False):
@@ -206,14 +196,18 @@ def _apply_first_run_defaults():
     _mark_first_run_done(notice=True)         # la interfaz avisa de lo que se ha cambiado
 
 
-# resuelve el primer arranque al importar (antes de que el robot cree ficheros de estado):
-# instalación NUEVA -> aplicar defaults al conectar; instalación EXISTENTE -> no tocar nada.
-if not ctx.first_run["done"]:
-    if _is_fresh_install():
-        ctx.first_run["apply"] = True
-        print("[firstrun] instalación nueva: se aplicarán OTA off + vaciado tras cada limpieza")
-    else:
-        _mark_first_run_done()
+def _decide_first_run():
+    """Instalación NUEVA -> aplicar los defaults al conectar el robot; EXISTENTE -> no tocar nada.
+    done: ya resuelto; apply: aplicar los defaults al conectar; notice: avisar en la interfaz."""
+    ctx.first_run = {"done": os.path.exists(ctx.firstrun_path), "apply": False, "notice": False}
+    ctx.first_run["notice"] = bool(jsonstore.load(ctx.firstrun_path, {}).get("notice"))
+    if not ctx.first_run["done"]:
+        if _is_fresh_install():
+            ctx.first_run["apply"] = True
+            print("[firstrun] instalación nueva: se aplicarán OTA off + vaciado tras cada limpieza")
+        else:
+            _mark_first_run_done()
+
 
 # orientación del mapa (giro 0-3 x90° + espejo), persistente en view.json
 
@@ -227,9 +221,6 @@ def _load_view() -> dict:
         # respecto a la casa real, así el usuario no tiene que darle al botón cada vez.
         # El de un RobEye (Rowenta) ya sale como la casa.
         return {"rot": 0, "flip": 0 if ROBEYE else 1}
-
-
-ctx.view_settings = _load_view()
 
 
 def _save_view():
@@ -305,13 +296,6 @@ def _save_prefs():
         "due_days": ctx.ui_prefs["due_days"],
         "lang": ctx.ui_prefs["lang"],
         "clean_prefs": {k: ctx.mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}})
-
-
-# Actualizaciones automáticas (OTA) OFF por defecto: el robot las reactiva al reconectar, así que
-# se guarda la preferencia y robot.py la reaplica. Solo cambia si el usuario la activa a mano.
-ctx.robot.ota_enforce = 0
-ctx.robot.state.auto_upgrade = 0
-_load_prefs()
 
 
 # caché del último mapa: se muestra al arrancar (aunque el robot esté en la base) y se
@@ -462,9 +446,6 @@ def _refresh_discovery_rooms():
     if sig != ctx.last_disc_sig:
         ctx.last_disc_sig = sig
         ctx.mqtt.publish_discovery()
-
-
-_load_room_names()
 
 
 # ------- registro de actividad (historial de limpiezas) -------
@@ -623,25 +604,6 @@ def _ingest_report(rep: dict):
     return ctx.history.add(entry)
 
 
-# Puente MQTT opcional para Home Assistant (montado sobre el mismo robot). Solo se
-# activa si MQTT_HOST está definido; si no, todos sus métodos son no-ops.
-ctx.mqtt = MqttBridge(ctx.robot, ctx.schedules, env, _map_head_id, _rooms_meta, persist=_save_prefs)
-ctx.mqtt.held_rooms_provider = _held_rooms                    # con un mapa temporal, las del guardado
-ctx.mqtt.map_image_live = ctx.ui_prefs["map_image_live"]     # mapa en vivo como imagen: OFF por defecto
-ctx.mqtt.map_image_live_s = ctx.ui_prefs["map_image_interval"]  # intervalo del mapa en vivo, 5-30 s
-ctx.mqtt.view_provider = lambda: ctx.view_settings            # la imagen sale con la misma vista que la UI
-ctx.mqtt.battery_provider = ctx.battery_health.summary
-ctx.mqtt.sensors_provider = ctx.sensor_care.summary
-ctx.mqtt.sensors_reset = ctx.sensor_care.reset
-ctx.mqtt.lang_provider = lambda: ctx.ui_prefs["lang"]        # idioma de las entidades/opciones en HA
-ctx.mqtt.prefs.update(ctx.loaded_clean_prefs)                # restaura fan/water/mop/mode/twice/turbo
-                                                       # guardados (si no hay nada guardado, se
-                                                       # quedan los DEFAULT_* / "Auto" de siempre)
-# `robot` y `mqtt` quedan también como nombres del módulo, por compatibilidad: son los mismos
-# objetos que ctx.robot y ctx.mqtt (no reasignarlos: cambia sus atributos o crea otro contexto).
-mqtt = ctx.mqtt
-
-
 def _state_dict():
     """robot.state + la sombra de "próxima limpieza" (mqtt.prefs), para que la web pueda
     pintar el Modo/Succión/Agua/Mopa realmente activos en vez de asumir los de fábrica."""
@@ -652,8 +614,6 @@ def _state_dict():
     d["points_now"] = z.get("points") if z.get("kind") == "clean_points" else None
     d["firstrun_notice"] = ctx.first_run["notice"]
     return d
-# mqtt.ha_notify_provider se asigna más abajo, junto a _on_mqtt_connectivity_change (necesita
-# _supervisor_post, definida más adelante en este archivo).
 
 
 def _due_rooms() -> list:
@@ -662,9 +622,6 @@ def _due_rooms() -> list:
     if not m or not m.get("rooms"):
         return []
     return due_rooms(_rooms_meta(), ctx.history.entries, _active_map(), ctx.ui_prefs["due_days"])
-
-
-ctx.mqtt.due_provider = lambda: [r["id"] for r in _due_rooms()]      # botón «Limpiar lo que toca» en HA
 
 
 def _has_clean_zones() -> bool:
@@ -722,9 +679,6 @@ def _resend_zones_and_prefs():
         ctx.robot.command(cmd.carpet_turbo(bool(p.get("turbo_carpet"))))
     except Exception as e:
         print(f"[resend_before_clean] fallo al reenviar zonas/ajustes: {e}")
-
-
-ctx.mqtt.pre_clean_resend = _resend_zones_and_prefs        # reenvío opcional de zonas/ajustes (resend_before_clean)
 
 
 def _clean_zone_control(p: dict) -> dict:
@@ -908,11 +862,11 @@ def _optimistic_state(action: str, p: dict):
 
 async def broadcast():
     msg = json.dumps({"type": "state", "state": _state_dict()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_map():
@@ -923,11 +877,11 @@ async def broadcast_map():
     ctx.mqtt.publish_map(force=True)               # geometría del mapa por MQTT (cambió el mapa)
     ctx.mqtt.publish_map_image()                   # y como imagen (solo si cambió de verdad)
     msg = json.dumps({"type": "map", "map": _view_map()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_pose():
@@ -939,11 +893,11 @@ async def broadcast_pose():
     ctx.mqtt.publish_map_image()                   # imagen en vivo si está activada (map_image_interval)
     msg = json.dumps({"type": "pose", "pose": pose,
                       "trail": list(getattr(ctx.robot, "trail", None) or [])})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 def _zones_payload():
@@ -952,29 +906,29 @@ def _zones_payload():
 
 async def broadcast_zones():
     msg = json.dumps({"type": "zones", "zones": _zones_payload()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_schedules():
     msg = json.dumps({"type": "schedules", "schedules": ctx.schedules.for_map(_active_map())})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_view():
     msg = json.dumps({"type": "view", "view": ctx.view_settings})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 def _order_to_local(o: dict) -> dict:
@@ -1000,20 +954,20 @@ def _robot_orders_payload():
 
 async def broadcast_orders():
     msg = json.dumps({"type": "orders", "orders": _robot_orders_payload()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_history():
     msg = json.dumps({"type": "history", "history": ctx.history.list()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 def _maps_payload() -> dict:
@@ -1063,24 +1017,23 @@ def _request_map(delay: float, mid=None):
 
 async def broadcast_maps():
     msg = json.dumps({"type": "maps", **_maps_payload()})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 async def broadcast_link():
     msg = json.dumps({"type": "link", "mode": getattr(ctx.robot, "link", "local")})
-    for ws in list(clients):
+    for ws in list(ctx.clients):
         try:
             await ws.send_text(msg)
         except Exception:
-            clients.discard(ws)
+            ctx.clients.discard(ws)
 
 
 LOOP_S = 2
-_loop_errors: dict = {}      # paso -> último error registrado (para no repetirlo cada 2 s)
 
 
 async def _step(name: str, fn):
@@ -1090,10 +1043,10 @@ async def _step(name: str, fn):
         r = fn()
         if asyncio.iscoroutine(r):
             await r
-        _loop_errors.pop(name, None)
+        ctx.loop_errors.pop(name, None)
     except Exception as e:
-        if _loop_errors.get(name) != repr(e):
-            _loop_errors[name] = repr(e)
+        if ctx.loop_errors.get(name) != repr(e):       # para no repetirlo cada 2 s
+            ctx.loop_errors[name] = repr(e)
             print(f"[bucle] error en «{name}» (sigo): {e!r}")
             print("".join(traceback.format_exception(e)[-4:]).rstrip())
 
@@ -1277,11 +1230,6 @@ async def lifespan(app: FastAPI):
         _note_saved_map()
         _refresh_discovery_rooms()            # el mapa trae las habitaciones -> botones de HA
 
-    # muestra el mapa guardado de la vez anterior aunque el robot aún no haya enviado uno
-    if MODE == "real" and getattr(ctx.robot, "map", None) is None:
-        cached = _load_map()
-        if cached:
-            ctx.robot.map = cached
     def on_provision():
         # primer arranque: captura la identidad del robot de la nube y pasa a local
         save_identity(ctx.robot.captured, ctx.identity_path)
@@ -1320,23 +1268,6 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
 
-    # sin identidad configurada -> auto-provisión. Vía preferente: LOCAL, aprendiendo la
-    # identidad del propio robot de sus peticiones OTA (_auto_provision, sin nube). Arrancamos
-    # en cloud como RESERVA (si solo se redirige tcp-cecotec, se captura del relay); en cuanto
-    # llega la OTA al cloud_stub, _auto_provision configura CA y cambia a local por su cuenta.
-    # (la gen. legacy no necesita provisión: el robot manda su identidad al registrarse)
-    if MODE == "real" and not LEGACY and not LOCAL_API and not ctx.robot.cfg.configured:
-        ctx.robot.link = "cloud"
-        print("[provision] primer arranque: aprendo la identidad del robot "
-              "(local por OTA; cloud como reserva)")
-    else:
-        saved_link = _load_link()      # respeta el último modo elegido (local/cloud)
-        if saved_link:
-            ctx.robot.link = saved_link
-
-    ctx.robot.on_update = on_update
-    ctx.robot.on_map = on_map
-    ctx.robot.on_pose = lambda: asyncio.run_coroutine_threadsafe(broadcast_pose(), loop)
     def on_orders():
         asyncio.run_coroutine_threadsafe(broadcast_orders(), loop)
         # sincroniza CA <-> robot (importa los del robot que falten, sube los de CA que falten).
@@ -1344,8 +1275,34 @@ async def lifespan(app: FastAPI):
         # Clean Assistant los lanzaría también (_run_due_schedules_legacy) -> doble limpieza.
         if not CA_SCHEDULES and _reconcile_schedules():
             asyncio.run_coroutine_threadsafe(broadcast_schedules(), loop)
-    ctx.robot.on_orders = on_orders
-    ctx.robot.on_provision = on_provision
+
+    def _connect(c: RobotContext):
+        """Deja el robot listo para arrancar: su último mapa, su modo de enlace y sus avisos."""
+        # muestra el mapa guardado de la vez anterior aunque el robot aún no haya enviado uno
+        if MODE == "real" and getattr(c.robot, "map", None) is None:
+            cached = _load_map()
+            if cached:
+                c.robot.map = cached
+        # sin identidad configurada -> auto-provisión. Vía preferente: LOCAL, aprendiendo la
+        # identidad del propio robot de sus peticiones OTA (_auto_provision, sin nube). Arrancamos
+        # en cloud como RESERVA (si solo se redirige tcp-cecotec, se captura del relay); en cuanto
+        # llega la OTA al cloud_stub, _auto_provision configura CA y cambia a local por su cuenta.
+        # (la gen. legacy no necesita provisión: el robot manda su identidad al registrarse)
+        if MODE == "real" and not LEGACY and not LOCAL_API and not c.robot.cfg.configured:
+            c.robot.link = "cloud"
+            print("[provision] primer arranque: aprendo la identidad del robot "
+                  "(local por OTA; cloud como reserva)")
+        else:
+            saved_link = _load_link()      # respeta el último modo elegido (local/cloud)
+            if saved_link:
+                c.robot.link = saved_link
+        c.robot.on_update = on_update
+        c.robot.on_map = on_map
+        c.robot.on_pose = lambda: asyncio.run_coroutine_threadsafe(broadcast_pose(), loop)
+        c.robot.on_orders = on_orders
+        c.robot.on_provision = on_provision
+
+    _connect(ctx)
     try:
         ctx.robot.start()
     except Exception as e:
@@ -1465,9 +1422,6 @@ def _on_mqtt_connectivity_change(connected: bool):
             "message": t(lang, "Clean Assistant ha perdido la conexión con el broker MQTT. "
                                 "Las entidades del robot pueden quedar sin actualizar hasta "
                                 "que se restablezca.")})
-
-
-ctx.mqtt.ha_notify_provider = _on_mqtt_connectivity_change  # avisa a HA si la app pierde su propia conexión MQTT
 
 
 def _host_lan_ip() -> str | None:
@@ -2357,10 +2311,6 @@ async def config_import(payload: dict):
 
 
 # ---- copias automáticas (backend/backups.py) ----
-ctx.backups = Backups(ctx.data("backups"), partial(_config_export, ctx))
-backups = ctx.backups       # el mismo objeto, por compatibilidad con quien use app.backups
-
-
 def _backup_step():
     """Copia diaria: se mira una vez por hora."""
     if time.time() - ctx.last_backup_check >= 3600:
@@ -2447,7 +2397,7 @@ def get_diagnostics():
                     f"{len(getattr(ctx.robot, 'orders', None) or [])} en el robot",
         "MQTT": ("conectado" if getattr(ctx.mqtt, "_mqtt_was_up", False) else "sin conexión")
                 if ctx.mqtt.enabled() else "no configurado",
-        "errores del bucle": "; ".join(f"{k}: {v}" for k, v in _loop_errors.items()) or "ninguno",
+        "errores del bucle": "; ".join(f"{k}: {v}" for k, v in ctx.loop_errors.items()) or "ninguno",
     }
     return {"text": diag.build(info, _private_values())}
 
@@ -2499,7 +2449,7 @@ async def identity_import(payload: dict):
 @app.websocket("/ws")
 async def websocket(ws: WebSocket):
     await ws.accept()
-    clients.add(ws)
+    ctx.clients.add(ws)
     await ws.send_text(json.dumps({"type": "state", "state": _state_dict()}))
     await ws.send_text(json.dumps({"type": "view", "view": ctx.view_settings}))
     await ws.send_text(json.dumps({"type": "link", "mode": getattr(ctx.robot, "link", "local")}))
@@ -2518,9 +2468,49 @@ async def websocket(ws: WebSocket):
         while True:
             await ws.receive_text()   # el cliente no envía; solo mantenemos abierto
     except WebSocketDisconnect:
-        clients.discard(ws)
+        ctx.clients.discard(ws)
     except Exception:
-        clients.discard(ws)
+        ctx.clients.discard(ws)
+
+
+def _init_robot(c: RobotContext):
+    """Termina de preparar un robot: primer arranque, preferencias guardadas, puente MQTT y copias."""
+    c.schedules.project_type = lambda: getattr(getattr(c.robot, "cfg", None), "project_type", None)
+    if hasattr(c.robot, "rooms_meta"):
+        c.robot.rooms_meta = _rooms_meta
+    _decide_first_run()                      # antes de que el robot cree ficheros de estado
+    c.view_settings = _load_view()
+    # Actualizaciones automáticas (OTA) OFF por defecto: el robot las reactiva al reconectar, así que
+    # se guarda la preferencia y robot.py la reaplica. Solo cambia si el usuario la activa a mano.
+    c.robot.ota_enforce = 0
+    c.robot.state.auto_upgrade = 0
+    _load_prefs()
+    _load_room_names()
+
+    # Puente MQTT opcional para Home Assistant (montado sobre el mismo robot). Solo se conecta y
+    # publica si MQTT_HOST está definido.
+    c.mqtt = MqttBridge(c.robot, c.schedules, env, _map_head_id, _rooms_meta, persist=_save_prefs)
+    c.mqtt.held_rooms_provider = _held_rooms                    # con un mapa temporal, las del guardado
+    c.mqtt.map_image_live = c.ui_prefs["map_image_live"]        # mapa en vivo como imagen: OFF por defecto
+    c.mqtt.map_image_live_s = c.ui_prefs["map_image_interval"]  # intervalo del mapa en vivo, 5-30 s
+    c.mqtt.view_provider = lambda: c.view_settings              # la imagen sale con la misma vista que la UI
+    c.mqtt.battery_provider = c.battery_health.summary
+    c.mqtt.sensors_provider = c.sensor_care.summary
+    c.mqtt.sensors_reset = c.sensor_care.reset
+    c.mqtt.lang_provider = lambda: c.ui_prefs["lang"]           # idioma de las entidades/opciones en HA
+    # restaura fan/water/mop/mode/twice/turbo guardados (si no hay nada guardado, se quedan los
+    # DEFAULT_* / "Auto" de siempre)
+    c.mqtt.prefs.update(c.loaded_clean_prefs)
+    c.mqtt.due_provider = lambda: [r["id"] for r in _due_rooms()]   # botón «Limpiar lo que toca» en HA
+    c.mqtt.pre_clean_resend = _resend_zones_and_prefs           # reenvío opcional (resend_before_clean)
+    c.mqtt.ha_notify_provider = _on_mqtt_connectivity_change    # avisa a HA si se pierde la conexión MQTT
+    c.backups = Backups(c.data("backups"), partial(_config_export, c))
+
+
+_init_robot(ctx)
+# `robot`, `mqtt` y `backups` quedan también como nombres del módulo, por compatibilidad: son los mismos
+# objetos que los de ctx (no reasignarlos: cambia sus atributos o crea otro contexto).
+mqtt, backups = ctx.mqtt, ctx.backups
 
 
 # El frontend (estático) se sirve en la raíz. Debe ir DESPUÉS de las rutas /api y /ws.

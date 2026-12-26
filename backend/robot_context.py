@@ -62,6 +62,9 @@ class RobotContext:
     backups: Any = None
     last_backup_check: float = 0.0       # última vez que se miró si tocaba la copia diaria
 
+    clients: set = field(default_factory=set)           # navegadores conectados a este robot (WebSocket)
+    loop_errors: dict = field(default_factory=dict)     # paso del bucle -> último error registrado
+
     # seguimiento de un mapeo nuevo en curso: al volver a la base tras mapear -> setSaveMap
     new_map: dict = field(default_factory=lambda: {"pending": False, "moved": False})
     last_active_id: Any = None      # último mapa activo difundido (para no reenviar en cada frame)
