@@ -298,9 +298,23 @@ defecto) para que los horarios salten a su hora. Los certificados, mapas, zonas,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
 (3090 / 3490 / 4090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
 
-**Varios robots:** una instalación por robot, cada una con su `.env`, su carpeta de datos y su
-**`MQTT_NODE`** (su nombre en los topics MQTT, para compartir el broker). Dos robots que usen el puerto
-9090 necesitan dos IP en el equipo, con el DNS de cada robot apuntando a la suya.
+**Varios robots (experimental, solo los que usan el puerto 9090):** una instalación puede manejarlos todos,
+con el DNS de todos apuntando a la misma IP. El de siempre no cambia, pero tiene que estar ya configurado (con
+su DID y su número de serie). Para añadir otro:
+
+1. Exporta su identidad («llave de recuperación») desde la instalación que lo maneja ahora (tiene que llevar su
+   DID y su número de serie) y detén esa instalación.
+2. Guárdala como `./data/robots/<SN>/identity.json`, con el número de serie del robot como nombre de la
+   carpeta. Para conservar sus mapas, zonas, horarios e historial, copia antes ahí el resto de su `data`.
+3. Si quieres, añade al fichero `"name"` (cómo se llama en la web) y `"mqtt_node"` (su nombre en los topics MQTT;
+   si no, `conga_<DID>`). Si ya estaba en Home Assistant con su propio `MQTT_NODE`, pon ese mismo. Cada robot
+   necesita uno distinto; el del robot de siempre es `conga8090` si no lo has cambiado.
+4. Reinicia. Arriba aparece un selector para pasar de un robot a otro. Si no sale, el registro dice por qué en
+   las líneas `[robots]`.
+
+Para volver a tener solo el de siempre, saca de ahí la carpeta `robots` y reinicia. También vale una
+instalación por robot, cada una con su `.env`, su carpeta de datos y su **`MQTT_NODE`**; dos robots que usen el
+puerto 9090 necesitan entonces dos IP en el equipo, con el DNS de cada robot apuntando a la suya.
 
 **Seguridad:** la interfaz web y la API **no tienen autenticación por defecto**. En la app de Home
 Assistant no hace falta (solo se abren por ingress, con tu sesión de HA); con Docker el puerto 8000
@@ -333,6 +347,7 @@ clean-assistant/
 │   ├── map.py            # decodificador de mapa (zlib + Protobuf)
 │   ├── mapimage.py       # mapa como imagen PNG para Home Assistant
 │   ├── robot.py          # RealRobot: servidor TLS+WebSocket de control (9090)
+│   ├── server.py         # el puerto 9090 cuando hay varios robots
 │   ├── ws.py             # utilidades WebSocket (handshake, frames)
 │   ├── config.py         # identidad del robot + JWT sintético
 │   ├── jsonstore.py      # ficheros de datos: guardado de una vez y recuperación
@@ -342,6 +357,7 @@ clean-assistant/
 ├── backend/
 │   ├── app.py            # FastAPI: REST + WebSocket + estáticos + orquestación
 │   ├── robot_context.py  # todo lo que es de un robot
+│   ├── robots.py · robot_path.py                        # varios robots: cuáles hay y a cuál va cada petición
 │   ├── cloud_stub.py     # suplanta OTA (8001) e historial (8002/8006); auto-provisión
 │   ├── maps.py · zones.py · schedules.py · history.py   # datos persistentes, por mapa
 │   ├── battery.py · sensors.py · due.py                 # salud de la batería, aviso de sensores, lo que toca

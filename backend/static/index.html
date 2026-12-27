@@ -343,6 +343,7 @@
       <span class="pill state" id="statePill" data-s="offline"><span class="dot"></span><span id="stateTxt">Conectando…</span></span>
       <span class="pill batt"><span class="battglyph"><i id="battBar"></i></span><b id="battTxt">—</b><span class="battchg" id="battChg" hidden>⚡</span></span>
       <span class="pill local"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Local</span>
+      <select class="langsel" id="robotSel" style="max-width:min(60vw,240px);text-overflow:ellipsis" title="Robot" aria-label="Robot" data-no-i18n hidden></select>
       <select class="langsel" id="langSel" title="Idioma" aria-label="Idioma">
         <option value="es">ES</option><option value="en">EN</option><option value="de">DE</option><option value="it">IT</option><option value="fr">FR</option><option value="pt">PT</option><option value="nl">NL</option><option value="ca">CA</option><option value="pl">PL</option>
       </select>
@@ -1275,6 +1276,9 @@
 
   // base de rutas: '/' en acceso directo, '/api/hassio_ingress/<token>/' bajo el ingress de HA
   var BASE=location.pathname.endsWith('/')?location.pathname:location.pathname+'/';
+  // con varios robots, los que no son el principal cuelgan de robots/<id>/
+  var ROBOT=(BASE.match(/\/robots\/([0-9a-f]{8})\/$/)||[])[1]||'';
+  var MAINBASE=ROBOT?BASE.slice(0,-('robots/'+ROBOT+'/').length):BASE;
   function api(action,extra){
     return fetch(BASE+'api/command',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(Object.assign({action:action},extra||{}))}).then(function(r){return r.json();});
@@ -2795,7 +2799,7 @@
   function maybeWizard(){
     if(_wizShown) return;
     if(document.body.classList.contains('robeye')||document.body.classList.contains('tuya')) return;   // sin DNS que configurar ni mapa que crear
-    if(localStorage.getItem('ca_wizard_dismissed')==='1') return;
+    if(localStorage.getItem('ca_wizard_dismissed'+ROBOT)==='1') return;
     if((HOUSE_MAPS.maps||[]).length>0) return;   // ya hay mapa -> no molestar
     if(robotBusyMapping()) return;                // está mapeando/limpiando -> no molestar
     var ov=document.getElementById('wizOv'); if(!ov) return;
@@ -2823,7 +2827,7 @@
     _copyOnClick(document.getElementById('wizHost'));
     _copyOnClick(document.getElementById('wizIP'));
     document.getElementById('wizSkip').addEventListener('click',function(){
-      localStorage.setItem('ca_wizard_dismissed','1'); ov.hidden=true;
+      localStorage.setItem('ca_wizard_dismissed'+ROBOT,'1'); ov.hidden=true;
     });
     document.getElementById('wizCreate').addEventListener('click',function(){
       var name=(document.getElementById('wizName').value||'Planta baja').trim()||'Planta baja';
@@ -2831,7 +2835,7 @@
       var b=this; b.disabled=true; b.textContent=t('Iniciando…');
       fetch(BASE+'api/maps/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,house:house,wipe:true})})
         .then(function(r){return r.json();}).then(function(){
-          localStorage.setItem('ca_wizard_dismissed','1'); ov.hidden=true; b.disabled=false; b.textContent=t('Crear y mapear');
+          localStorage.setItem('ca_wizard_dismissed'+ROBOT,'1'); ov.hidden=true; b.disabled=false; b.textContent=t('Crear y mapear');
           uiAlert(t('Mapeo iniciado: el robot está recorriendo la casa. El mapa aparecerá cuando termine.'));
         }).catch(function(){ b.disabled=false; b.textContent=t('Crear y mapear'); });
     });
@@ -2976,7 +2980,7 @@
         var _prevN=(HOUSE_MAPS.maps||[]).length, _newN=(m.maps||[]).length;
         HOUSE_MAPS={maps:m.maps||[],active:m.active};renderMaps();
         // se han borrado TODOS los mapas -> volver a ofrecer el asistente (aunque se saltara antes)
-        if(_prevN>0 && _newN===0){ localStorage.removeItem('ca_wizard_dismissed'); _wizShown=false; setTimeout(maybeWizard,600); }}
+        if(_prevN>0 && _newN===0){ localStorage.removeItem('ca_wizard_dismissed'+ROBOT); _wizShown=false; setTimeout(maybeWizard,600); }}
       else if(m.type==='link'){LINKMODE=m.mode||'local';applyLinkSeg();}};
     ws.onclose=function(){st.online=false;render();setTimeout(connect,2000);};
     ws.onerror=function(){try{ws.close();}catch(e){}};
@@ -3002,6 +3006,15 @@
     var mli=document.getElementById('mapLiveInterval'),mliv=document.getElementById('mapLiveIntervalV');
     if(mli&&info.map_image_interval&&document.activeElement!==mli){ mli.value=info.map_image_interval; if(mliv)mliv.textContent=info.map_image_interval+' s'; }
     var el=document.getElementById('entityLangSel'); if(el&&info.lang){ el.value=info.lang; el.setAttribute('data-prev',info.lang); }
+    if(info.multi) fetch(BASE+'api/robots').then(function(r){return r.json();}).then(function(d){
+      var rs=document.getElementById('robotSel');
+      d.robots.forEach(function(x){ rs.add(new Option(x.name,x.id,false,x.id===ROBOT)); });
+      rs.hidden=false;
+      // se carga la página entera: nada de lo que se ve de un robot se queda al pasar a otro. El selector
+      // sigue diciendo el de esta página: al volver atrás, el navegador puede enseñarla tal como quedó
+      rs.addEventListener('change',function(){
+        var id=rs.value; rs.value=ROBOT; location.href=MAINBASE+(id?'robots/'+id+'/':''); });
+    }).catch(function(){});
   }).catch(function(){});
   connect();
 })();
