@@ -906,6 +906,12 @@ class MqttBridge:
         self._dock_last = state
         return state
 
+    def seed_last_clean(self, entry):
+        """Al arrancar: área y tiempo de la última limpieza del historial. Sin esto los sensores se
+        quedaban a 0 tras reiniciar, porque el robot en reposo informa 0."""
+        if entry:
+            self._stat_last = {k: v for k, v in (("area", entry.get("area")), ("time", entry.get("duration"))) if v}
+
     def _session_stat(self, key, value, active):
         """Área/tiempo de la limpieza para HA. El robot pone sus contadores a 0 cuando la limpieza se
         corta (parar, volver a la base…), y los sensores mostraban 0 m² / 0 min. Fuera de una limpieza
