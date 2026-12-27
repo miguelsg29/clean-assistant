@@ -81,6 +81,16 @@ def _warn_message(fault):
         return None
 
 
+# modelos cuyo `battary` va de 100 (agotada) a 200 (llena), en vez de 0-200. Medido en el 3890 Ultra:
+# con la escala 0-200 se apagaba al «50 %» y avisaba de batería baja (502) al «56 %» (#66)
+BATTERY_FROM_100 = ("CECOTECCRL20S-2001",)
+
+
+def battery_pct(raw: int, project_type: str | None = None) -> int:
+    pct = raw - 100 if project_type in BATTERY_FROM_100 else int(raw / 2)
+    return max(0, min(100, pct))
+
+
 @dataclass
 class RobotState:
     online: bool = False
@@ -108,14 +118,14 @@ class RobotState:
     persistent_map: bool | None = None
     wifi: dict | None = None          # {ssid, ip}
 
-    def update_from_report(self, data: dict[str, Any]) -> "RobotState":
-        """Actualiza desde el `data` de un report_data."""
+    def update_from_report(self, data: dict[str, Any], project_type: str | None = None) -> "RobotState":
+        """Actualiza desde el `data` de un report_data. El modelo decide la escala de la batería."""
         self.online = True
         # algunos mensajes traen solo parte del estado (p. ej. sin chargeStatus o sin workMode): lo
         # que no viene se conserva. Si no, el estado saltaba de «limpiando»/«en la base» a
         # «inactivo» cada pocos segundos (3890 Ultra en Cloud + Local, #30)
         if "workMode" not in data and "chargeStatus" not in data:
-            return self._update_rest(data)
+            return self._update_rest(data, project_type)
         mode = data["workMode"] if "workMode" in data else self.work_mode
         if "chargeStatus" in data:
             self.charging = data["chargeStatus"] == 1
@@ -146,13 +156,13 @@ class RobotState:
         if _is_error_fault(fault):
             st = "error"
         self.state = st
-        return self._update_rest(data)
+        return self._update_rest(data, project_type)
 
-    def _update_rest(self, data: dict[str, Any]) -> "RobotState":
+    def _update_rest(self, data: dict[str, Any], project_type: str | None = None) -> "RobotState":
         self.online = True
         bat = data.get("battary")
         if isinstance(bat, int):
-            self.battery = int(bat / 2)           # escala 0-200 -> 0-100
+            self.battery = battery_pct(bat, project_type)
         cs = data.get("cleanSize")                # cleanSize viene en centésimas de m² (1506 = 15,06 m²)
         if cs is not None:
             self.area = round(cs / 100.0, 2)

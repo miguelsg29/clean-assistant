@@ -28,6 +28,7 @@ from conga_core import commands as cmd
 from conga_core import jsonstore
 from conga_core import map as cmap
 from conga_core.config import load_env, save_identity
+from conga_core.state import BATTERY_FROM_100
 from backend.mock import MockRobot
 from backend.schedules import suggested_plans, plan_from_order, run_controls, app_order_name
 from backend.mqtt_bridge import MqttBridge
@@ -1144,6 +1145,8 @@ async def lifespan(app: FastAPI):
         asyncio.run_coroutine_threadsafe(broadcast(), loop)
         ctx.mqtt.publish_state()
         ctx.mqtt.publish_map_image()              # al acabar de limpiar vuelve a la imagen base
+        if getattr(getattr(ctx.robot, "cfg", None), "project_type", None) in BATTERY_FROM_100:
+            ctx.battery_health.use_scale_from_100()
         if ctx.battery_health.update(ctx.robot.state):  # salud de batería: nueva limpieza/carga registrada
             ctx.mqtt.publish_battery()
         if ctx.last_disc_sig is not None:     # guardar o descartar un mapa temporal cambia las habitaciones
@@ -1329,7 +1332,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.9", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.10", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")

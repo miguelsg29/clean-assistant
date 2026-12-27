@@ -867,7 +867,7 @@ class RealRobot:
         """Estado del robot: report_data, o to_bind con control=status (6090). `query=False` (modo
         cloud): sin consultas propias, que las hace la app oficial."""
         prev = self.state.state
-        self.state.update_from_report(data)
+        self.state.update_from_report(data, getattr(self.cfg, "project_type", None))
         # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
         # (workMode 10), ignora la pausa y se va a buscar la base. Lo único que lo para es cancelar
         # la vuelta, así que se envía sola (#37, @Nachox07). Sirve para la web y para HA.

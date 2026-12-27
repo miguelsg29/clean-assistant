@@ -64,4 +64,24 @@ bh2 = BatteryHealth(os.path.join(tempfile.mkdtemp(), "x.json"))
 check("sin datos: salud desconocida", bh2.summary()["health"] is None and bh2.summary()["valid_cleans"] == 0)
 bh3 = BatteryHealth(path)
 check("se recarga del disco (limpiezas y ciclos)", bh3.summary()["valid_cleans"] == 12 and bh3.summary()["cycles"] > 0)
+print("== 3890 Ultra: la batería va de 100 (agotada) a 200 (llena) (#66) ==")
+from conga_core.state import RobotState
+ULTRA = "CECOTECCRL20S-2001"
+s = RobotState()
+bat = lambda raw, model=None: s.update_from_report({"workMode": 0, "chargeStatus": 0, "battary": raw}, model).battery
+check("3890 Ultra: 200 = 100 %, 112 = 12 %, 100 = 0 %", [bat(r, ULTRA) for r in (200, 112, 100)] == [100, 12, 0])
+check("3890 Ultra: nunca sale de 0-100", [bat(r, ULTRA) for r in (0, 99, 230)] == [0, 0, 100])
+check("los demás modelos, como siempre", [bat(r, "CECOTECCRL350-1001") for r in (200, 150, 100)] == [100, 75, 50])
+check("aviso parcial (sin workMode): misma escala", s.update_from_report({"battary": 150}, ULTRA).battery == 50)
+
+old = bh3.summary()
+bh3.use_scale_from_100()
+new = bh3.summary()
+check("lo guardado se convierte: ciclos, consumo y carga al doble",
+      abs(new["cycles"] - 2 * old["cycles"]) <= 0.11 and all(abs(new[k] - 2 * old[k]) < 0.002 for k in
+      ("pct_per_m2", "pct_per_min", "charge_rate_low", "charge_rate_high")), (old, new))
+check("la salud no cambia al convertir", new["health"] == old["health"], (old, new))
+bh4 = BatteryHealth(path)
+bh4.use_scale_from_100()
+check("se convierte una sola vez, también tras reiniciar", bh4.summary() == new)
 print(f"\nTODO OK: {ok} comprobaciones")

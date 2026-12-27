@@ -34,6 +34,27 @@ class BatteryHealth:
         self._dirty_ts = 0.0
         self.data.update(jsonstore.load(path, {}))
 
+    def use_scale_from_100(self):
+        """Modelos cuya batería va de 100 a 200 (#66): lo guardado antes con la escala 0-200 está a la
+        mitad. Se convierte una sola vez; si no, la salud caería de golpe al mezclar las dos escalas."""
+        d = self.data
+        if d.get("scale") == "100-200":
+            return
+        d["discharged_pct"] = d.get("discharged_pct", 0) * 2
+        for c in d.get("cleans", []):
+            for k in ("used", "pct_m2", "pct_min"):
+                if k in c:
+                    c[k] = round(c[k] * 2, 4)
+        for g in d.get("charges", []):
+            for k in ("from", "to"):
+                if k in g:
+                    g[k] = max(0, g[k] * 2 - 100)
+            for k in ("low_rate", "high_rate"):
+                if k in g:
+                    g[k] = round(g[k] * 2, 3)
+        d["scale"] = "100-200"
+        self._save()
+
     # ---------------- muestras ----------------
     def update(self, state, now: float | None = None) -> bool:
         """Nueva muestra del estado del robot. Devuelve True si cambió el resumen."""

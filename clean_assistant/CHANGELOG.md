@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.10
+- **Conga 3890 Ultra: el porcentaje de batería ya es el real.** Marcaba 50 % cuando estaba agotada. Los ciclos, el
+  consumo y la velocidad de carga ya guardados se convierten solos. Gracias a @gmontojo (#66).
+
 ## 0.39.9
 - **Conga 3890 Ultra: al limpiar por habitación en «Fregado», el robot recibe ese modo y el nivel de agua elegido.**
   Antes se le mandaba siempre «sin agua». Gracias a @gmontojo por las capturas (#30).
