@@ -42,11 +42,22 @@ def find_robot(robots, **ids):
     return found[0] if found and all(r is found[0] for r in found) else None
 
 
-class RobotServer:
-    """`robots`: los RealRobot que atiende. El puerto y los certificados son los del primero."""
+class IgnoredRobot:
+    """Un robot que se sabe que está, pero que no se atiende."""
 
-    def __init__(self, robots, logger=None):
+    def __init__(self, cfg):
+        self.cfg = cfg
+
+
+class RobotServer:
+    """`robots`: los RealRobot que atiende. El puerto y los certificados son los del primero. `alone`:
+    todo lo que llegue es del único que hay; si no, cada conexión tiene que decir de quién es. `ignored`:
+    RobotConfig de los que se sabe que están pero no se atienden, para no confundirlos con los demás."""
+
+    def __init__(self, robots, logger=None, alone=None, ignored=()):
         self.robots = list(robots)
+        self.known = self.robots + [IgnoredRobot(cfg) for cfg in ignored]
+        self.alone = len(self.robots) == 1 if alone is None else alone
         self.cfg = self.robots[0].cfg
         self.log = logger or self.robots[0].log
         self._unknown_log = {}         # {sn: hora} del último aviso de login de un robot sin atender
@@ -140,7 +151,7 @@ class RobotServer:
             self.log(f"  [robot] TLS error: {e}")
             tls.close()
             return
-        if len(self.robots) == 1:
+        if self.alone:
             self.robots[0]._handle_conn(tls, timer)      # todo lo que llegue es suyo, y él decide
         else:
             self._route(tls, timer)
@@ -210,7 +221,9 @@ class RobotServer:
 
     def _robot_for(self, login: dict):
         """El robot que hace ese login, o None (y se avisa) si no se sabe cuál es."""
-        robot = find_robot(self.robots, sn=login.get("sn"), mac=login.get("mac"))
+        robot = find_robot(self.known, sn=login.get("sn"), mac=login.get("mac"))
+        if isinstance(robot, IgnoredRobot):
+            robot = None
         if robot and robot.cfg.configured:
             return robot
         # un robot rechazado reintenta sin parar: se avisa como mucho cada UNKNOWN_LOG_S

@@ -28,7 +28,7 @@ import ssl
 import threading
 from urllib.parse import urlparse, parse_qs
 
-from conga_core.server import find_robot
+from conga_core.server import IgnoredRobot, find_robot
 
 # El directorio devuelto apunta al hostname del control; el DNS lo resuelve a ESTE servidor,
 # así el robot conecta al control local (9090) en vez de a la nube.
@@ -103,13 +103,17 @@ def _parse_report(path: str) -> dict:
 class LocalCloud:
     """Suplanta OTA + subida de informes. `on_report(dict, robot)` se llama por cada informe.
 
-    `robots`: los que se atienden. Con varios (#48), cada petición es del que tenga su DID o su SN: el
-    informe de un robot que no se reconoce no se guarda, para no meterlo en el historial de otro."""
+    `robots`: los que se atienden. `alone`: todo es del único que hay. Si no (#48), cada petición es del
+    que tenga su DID o su SN: el informe de un robot que no se reconoce no se guarda, para no meterlo en
+    el historial de otro. `ignored`: como en RobotServer."""
 
-    def __init__(self, cert_path, key_path, robots, on_report=None, on_identity=None, logger=print):
+    def __init__(self, cert_path, key_path, robots, on_report=None, on_identity=None, logger=print, alone=None,
+                 ignored=()):
         self.cert_path = cert_path
         self.key_path = key_path
         self.robots = list(robots)
+        self.known = self.robots + [IgnoredRobot(cfg) for cfg in ignored]
+        self.alone = len(self.robots) == 1 if alone is None else alone
         self.on_report = on_report
         self.on_identity = on_identity     # on_identity(ident: dict, ip: str) -> auto-provisión local
         self.log = logger
@@ -154,11 +158,12 @@ class LocalCloud:
     def _robot_for(self, ident: dict, complete=True):
         """El robot que hace la petición, o None. Con uno solo es siempre él, diga lo que diga; con
         varios no vale una petición cortada: medio DID puede ser el de otro."""
-        if len(self.robots) == 1:
+        if self.alone:
             return self.robots[0]
         if not complete:
             return None
-        return find_robot(self.robots, did=ident.get("did"), jwt_did=ident.get("jwt_did"), sn=ident.get("sn"))
+        robot = find_robot(self.known, did=ident.get("did"), jwt_did=ident.get("jwt_did"), sn=ident.get("sn"))
+        return None if isinstance(robot, IgnoredRobot) else robot
 
     def _handle(self, conn, port=0):
         try:
@@ -198,7 +203,7 @@ class LocalCloud:
             robot = self._robot_for(ident, complete=b"\r\n\r\n" in data)
             # auto-provisión local: aprende la identidad del propio robot de esta petición. Con varios no:
             # se podrían mezclar los datos de dos
-            if self.on_identity and ident and len(self.robots) == 1:
+            if self.on_identity and ident and self.alone:
                 try:
                     self.on_identity(ident, peer)
                 except Exception:
