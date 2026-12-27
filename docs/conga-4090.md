@@ -10,12 +10,12 @@ a plain-text log to `/mnt/UDISK/log/`, which is where most of this data comes fr
 
 | In Clean Assistant | Level received | Fan | Main brush |
 |---|---|---|---|
-| Eco | 0 | **off** (`processSetBlower -1`, PWM 0) | 53 |
+| No suction (`Eco` in the API) | 0 | **off** (`processSetBlower -1`, PWM 0) | 53 |
 | Normal | 1 | 13100 | 53 |
 | Turbo | 2 | 15800 | 53 |
 | Max (`Off` in the API) | 3 | 21000 | 60 |
 
-- **Eco doesn't vacuum**: only the brushes run. Measured over 1047 s of brush time after the robot
+- **"No suction" (formerly "Eco") doesn't vacuum**: only the brushes run. Measured over 1047 s of brush time after the robot
   received level 0. The lowest level with suction is Normal.
 - **Suction sent before starting wasn't applied.** In 4 out of 4 starts with level 0 sent seconds
   earlier, the robot started at 21000; sending it again while cleaning worked. If it matters, send it a

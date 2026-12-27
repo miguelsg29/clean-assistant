@@ -82,10 +82,11 @@ def _floor(material) -> int:
     return material if material in (1, 2, 3, 4) else 1   # sin definir -> Suave
 
 
-def suggested_plans(rooms) -> list[dict]:
+def suggested_plans(rooms, eco_vacuums: bool = True) -> list[dict]:
     """Planes sugeridos (inactivos) generados del mapa actual, replicando los que
     propone la app de Cecotec. La config de cada habitación depende del plan, de la
-    categoría de la habitación y de su tipo de suelo (agua Off/mopa Off = solo aspira)."""
+    categoría de la habitación y de su tipo de suelo (agua Off/mopa Off = solo aspira).
+    `eco_vacuums=False` (gen. legacy): «Eco» no aspira, se sugiere «Normal» (#63)."""
     real = [r for r in (rooms or []) if r.get("named", True) and r.get("id") is not None]
     if not real:
         return []
@@ -117,6 +118,9 @@ def suggested_plans(rooms) -> list[dict]:
     for p in out:
         p["enable"] = False
         p["suggested"] = True
+        for r in p["rooms"]:
+            if r["fan"] == "Eco" and not eco_vacuums:
+                r["fan"] = "Normal"
     return out
 
 

@@ -1332,7 +1332,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.10", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.11", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -2084,7 +2084,7 @@ def get_suggested_schedules():
     existing_plans = ctx.schedules.for_map(_active_map())
     added_ids = {p.get("from_suggested") for p in existing_plans if p.get("from_suggested")}
     existing_names = {(p.get("name") or "").lower() for p in existing_plans}
-    sug = [s for s in suggested_plans(rooms)
+    sug = [s for s in suggested_plans(rooms, eco_vacuums=BACKEND_NAME != "legacy")
            if s["id"] not in added_ids and s["name"].lower() not in existing_names]
     return {"suggested": sug}
 

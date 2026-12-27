@@ -11,12 +11,12 @@ ahí salen casi todos los datos.
 
 | En Clean Assistant | Nivel que recibe | Ventilador | Rodillo |
 |---|---|---|---|
-| Eco | 0 | **apagado** (`processSetBlower -1`, PWM 0) | 53 |
+| Sin succión (`Eco` en la API) | 0 | **apagado** (`processSetBlower -1`, PWM 0) | 53 |
 | Normal | 1 | 13100 | 53 |
 | Turbo | 2 | 15800 | 53 |
 | Máx (`Off` en la API) | 3 | 21000 | 60 |
 
-- **Eco no aspira**: solo giran los cepillos. Medido durante 1047 s con el rodillo en marcha tras
+- **«Sin succión» (antes «Eco») no aspira**: solo giran los cepillos. Medido durante 1047 s con el rodillo en marcha tras
   recibir el nivel 0. El nivel más bajo que aspira es Normal.
 - **La succión enviada antes de arrancar no se aplicó.** En 4 de 4 arranques con el nivel 0 enviado
   segundos antes, el robot empezó a 21000; al reenviarlo ya limpiando, sí hizo caso. Si importa,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.11
+- **Conga 3xxx/4xxx: la succión «Eco» pasa a llamarse «Sin succión»**, porque en un 4090 apaga el ventilador y solo
+  giran los cepillos. Las automatizaciones de Home Assistant que usan «Eco» siguen funcionando. Gracias a
+  @carlosinfantes y @NotasAnte (#63).
+- **En esos modelos, los horarios nuevos ya no proponen «Eco»** para dormitorios y suelos de madera, sino «Normal».
+  Los que ya tenías no se tocan: **revísalos**, porque las habitaciones en «Eco» pueden estar quedándose sin aspirar.
+
 ## 0.39.10
 - **Conga 3890 Ultra: el porcentaje de batería ya es el real.** Marcaba 50 % cuando estaba agotada. Los ciclos, el
   consumo y la velocidad de carga ya guardados se convierten solos. Gracias a @gmontojo (#66).

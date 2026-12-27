@@ -792,6 +792,7 @@
   "Espiral":{en:"Spiral",pt:"Espiral",fr:"Spirale",pl:"Spirala",de:"Spirale",it:"Spirale",nl:"Spiraal",ca:"Espiral"},
   "Succión":{en:"Suction",pt:"Sucção",fr:"Aspiration",pl:"Ssanie",de:"Saugkraft",it:"Aspirazione",nl:"Zuigkracht",ca:"Succió"},
   "Máx":{en:"Max",pt:"Máx",fr:"Max",pl:"Maks",de:"Max",it:"Max",nl:"Max",ca:"Màx"},
+  "Sin succión":{en:"No suction",pt:"Sem sucção",fr:"Sans aspiration",pl:"Bez ssania",de:"Ohne Saugen",it:"Senza aspirazione",nl:"Zonder zuigen",ca:"Sense succió"},
   "Agua":{en:"Water",pt:"Água",fr:"Eau",pl:"Woda",de:"Wasser",it:"Acqua",nl:"Water",ca:"Aigua"},
   "Bajo":{en:"Low",pt:"Baixo",fr:"Faible",pl:"Niski",de:"Niedrig",it:"Basso",nl:"Laag",ca:"Baix"},
   "Medio":{en:"Medium",pt:"Médio",fr:"Moyen",pl:"Średni",de:"Mittel",it:"Medio",nl:"Gemiddeld",ca:"Mitjà"},
@@ -2402,7 +2403,11 @@
   // robeye (Rowenta): sin agua ni mopa en los horarios; succión con sus 4 niveles («Off» = Silencio)
   function isRobeye(){ return document.body.classList.contains('robeye'); }
   function modeOpts(field){ return (field==='fan'&&isRobeye())?['Off','Eco','Normal','Turbo']:MODE_OPTS[field]; }
-  function fanLabel(v){ return (v==='Off'&&isRobeye())?t('Silencio'):t(v); }
+  // Conga 3xxx/4xxx: «Eco» apaga el ventilador (#63) y «Off» es el máximo. Rowenta y Tuya también llevan la clase legacy
+  function isOldConga(){ var c=document.body.classList; return c.contains('legacy')&&!c.contains('robeye')&&!c.contains('tuya'); }
+  function fanLabel(v){
+    if(isOldConga()) return t(v==='Eco'?'Sin succión':v==='Off'?'Máx':v);
+    return (v==='Off'&&isRobeye())?t('Silencio'):t(v); }
   // config sugerida según el tipo de suelo (roomMaterialId 1..4): alfombra solo aspira,
   // madera suave/poca agua, azulejos fregado fuerte, suave normal.
   var FLOOR_DEF={4:{fan:'Turbo',water:'Off',mop:'Off'},3:{fan:'Eco',water:'Bajo',mop:'Estándar'},
@@ -2410,7 +2415,7 @@
   function floorDefaults(id){
     var r=(ROOMS||[]).filter(function(x){return x.id===id;})[0];
     var d=FLOOR_DEF[(r&&r.material)||1]||FLOOR_DEF[1];
-    return {fan:d.fan,water:d.water,mop:d.mop,twice:false};
+    return {fan:(d.fan==='Eco'&&isOldConga())?'Normal':d.fan,water:d.water,mop:d.mop,twice:false};
   }
   var DAY_KEYS=[['lun','L'],['mar','M'],['mie','X'],['jue','J'],['vie','V'],['sab','S'],['dom','D']];
   function roomName(id){ var r=(ROOMS||[]).filter(function(x){return x.id===id;})[0]; return r?r.name:('Hab '+id); }
@@ -2988,7 +2993,8 @@
     if(sub&&info.model) sub.textContent=info.model+' · '+t(info.mode==='cloud'?'control cloud + local':'control local');
     var ver=document.getElementById('appVer');
     if(ver&&info.version) ver.textContent='v'+info.version;
-    if(info.backend==='legacy') document.body.classList.add('legacy');   // Conga 3xxx/4xxx
+    if(info.backend==='legacy'){ document.body.classList.add('legacy'); renderSchedules();   // Conga 3xxx/4xxx
+      var eb=document.querySelector('.seg[data-cmd="fan"] button[data-v="Eco"]'); if(eb) eb.textContent=fanLabel('Eco'); }
     if(info.backend==='robeye'){ document.body.classList.add('legacy','robeye'); renderRobotOrders(); }   // Rowenta X-plorer (API local)
     if(info.backend==='tuya') document.body.classList.add('legacy','tuya');   // Congas sobre Tuya (8290…), sin mapa
     // El botón de succión "Off" (seg[data-cmd=fan]) es un apagado real SOLO en el backend nuevo.

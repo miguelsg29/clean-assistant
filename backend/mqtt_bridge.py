@@ -48,7 +48,9 @@ DUST_FREQ_REV = {v: k for k, v in DUST_FREQ.items()}
 # ver backend/static/index.html); en el backend nuevo eso hacía que elegir "Máx" apagara
 # realmente la succión. Ver MqttBridge.legacy / self._fan_labels (__init__).
 FAN_LABELS_NEW = {"Off": "Off", "Eco": "Eco", "Normal": "Normal", "Turbo": "Turbo"}
-FAN_LABELS_LEGACY = {"Off": "Máx", "Eco": "Eco", "Normal": "Normal", "Turbo": "Turbo"}
+# "Eco" en la gen. legacy apaga el ventilador y solo giran los cepillos: medido en un 4090 05423 y
+# comprobado de oído en un 05421 (#63)
+FAN_LABELS_LEGACY = {"Off": "Máx", "Eco": "Sin succión", "Normal": "Normal", "Turbo": "Turbo"}
 # vida de cada consumible en horas: la MISMA que la interfaz web (index.html, CONS)
 CONSUMABLE_LIFE_H = {"main_brush": 300, "side_brush": 220, "filter": 100, "dishcloth": 160}
 # robeye (Rowenta): 4 niveles distintos; el «Off» de CA es su «Super Silent»
@@ -521,6 +523,9 @@ class MqttBridge:
             ("base_type", "Tipo de base", BASE_TYPE_LABELS, "mdi:home-import-outline"),
         ):
             opts, reverse = self._localized_options(labels)
+            if key == "fan" and labels is FAN_LABELS_LEGACY:
+                opts.append("Eco")      # nombre antiguo: HA rechaza lo que no está en la lista, y así
+                                        # siguen valiendo las automatizaciones que ya lo usan
             self._opt_reverse[key] = reverse
             self._disc("select", f"{uid}_sel_{key}", {
                 "name": f"Conga {t(lang, name)}", "unique_id": f"{uid}_sel_{key}",
@@ -1112,6 +1117,8 @@ class MqttBridge:
                 # a su valor por defecto al reiniciar)
                 if key in ("fan", "water", "mop", "mode", "base_type") and self._persist:
                     self._persist()
+                if key == "fan" and canon in self._fan_labels:     # «Eco» en la legacy vuelve como «Sin succión»
+                    payload = t(self._lang(), self._fan_labels[canon])
                 self._pub(f"conga/{node}/pref/{key}", payload)
                 return
 

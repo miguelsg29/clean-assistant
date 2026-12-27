@@ -134,6 +134,8 @@ STR: dict[str, dict[str, str]] = {
     #   salvo "Máx" -- usado solo en el backend legacy, ver FAN_LABELS_LEGACY en mqtt_bridge.py) —
     "Máx": {"en": "Max", "pt": "Máx", "fr": "Max", "pl": "Maks", "de": "Max", "it": "Max",
             "nl": "Max", "ca": "Màx"},
+    "Sin succión": {"en": "No suction", "pt": "Sem sucção", "fr": "Sans aspiration", "pl": "Bez ssania",
+                    "de": "Ohne Saugen", "it": "Senza aspirazione", "nl": "Zonder zuigen", "ca": "Sense succió"},
     "Limpiar toda la casa": {"en": "Clean the whole house", "pt": "Limpar a casa toda",
                              "fr": "Nettoyer toute la maison", "pl": "Posprzątaj cały dom",
                              "de": "Ganzes Haus reinigen", "it": "Pulisci tutta la casa",
