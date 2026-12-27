@@ -120,6 +120,7 @@ class MqttBridge:
         self._map_head_id = map_head_id
         self._rooms = rooms_provider
         self.held_rooms_provider = None   # habitaciones del mapa guardado si el actual es temporal (app.py)
+        self._reported_sent = {}          # último valor publicado de lo que informa el robot
         # ver el comentario sobre FAN_LABELS_NEW/FAN_LABELS_LEGACY: el significado real de
         # FAN["Off"] depende del backend (nuevo = apagado real; legacy = remapeado a "máximo").
         backend = (env("CONGA_BACKEND", "new") or "new").lower()
@@ -480,6 +481,15 @@ class MqttBridge:
         # texto que ve el usuario como estado del sensor "Conga Aviso" (ver WARN_MESSAGES en
         # conga_core/state.py y el bloque de traducciones correspondiente en backend/i18n.py).
         self._pub(f"conga/{node}/warning", t(lang, getattr(self.robot.state, "warning", None) or ""))
+        if self.legacy and not getattr(self.robot, "robeye", False):
+            # succión/agua que INFORMA el robot (campos 8/12 del status), solo lectura. Es el nivel
+            # puesto en el robot, no una medida: puede volver solo al agua anterior aunque se pida Off (#63).
+            for key, nm, icon in (("fan", "Potencia (robot)", "mdi:fan"), ("water", "Agua (robot)", "mdi:water")):
+                self._disc("sensor", f"{uid}_reported_{key}", {
+                    "name": f"Conga {t(lang, nm)}", "unique_id": f"{uid}_reported_{key}",
+                    "state_topic": f"conga/{node}/reported_{key}", "icon": icon})
+            self._reported_sent = {}      # broker reiniciado u otro idioma: publicar otra vez
+            self._pub_reported()
         for key, name, icon in (("main_brush", "Cepillo central", "mdi:broom"),
                                 ("side_brush", "Cepillo lateral", "mdi:broom"),
                                 ("filter", "Filtro", "mdi:air-filter"),
@@ -615,6 +625,7 @@ class MqttBridge:
                 ("button", f"{uid}_sensor_reset"), ("button", f"{uid}_clean_all"),
                 ("button", f"{uid}_clean_due"),
                 ("sensor", f"{uid}_warning"),
+                ("sensor", f"{uid}_reported_fan"), ("sensor", f"{uid}_reported_water"),
                 ("number", f"{uid}_volume"), ("button", f"{uid}_dust"),
                 ("select", f"{uid}_dust_freq"), ("binary_sensor", f"{uid}_low_water")]
         for key in ("main_brush", "side_brush", "filter", "dishcloth"):
@@ -917,6 +928,28 @@ class MqttBridge:
             return value
         return self._stat_last.get(key, value)
 
+    def _reported_level(self, key):
+        """Nivel (clave canónica) que INFORMA el robot para 'fan'/'water', o el último pedido (prefs)
+        si no lo trae o es desconocido. Solo gen. legacy (3xxx/4xxx)."""
+        s = self.robot.state
+        from conga_core.legacy.robot import reported_fan_name, reported_water_name
+        raw = getattr(s, "reported_fan" if key == "fan" else "reported_water", None)
+        name = (reported_fan_name if key == "fan" else reported_water_name)(raw)
+        return name or self.prefs.get(key)
+
+    def _pub_reported(self):
+        """Publica la succión/agua que informa el robot (dos sensores de solo lectura, solo legacy)."""
+        if not self.client or not self.legacy or getattr(self.robot, "robeye", False):
+            return
+        lang = self._lang()
+        cache = self._reported_sent       # evita republicar lo mismo en cada status
+        for key, labels in (("fan", self._fan_labels), ("water", WATER_LABELS)):
+            lvl = self._reported_level(key)
+            val = t(lang, labels.get(lvl, lvl))
+            if cache.get(key) != val:
+                cache[key] = val
+                self._pub(f"conga/{self.node}/reported_{key}", val)
+
     def publish_state(self):
         if not self.client:
             return
@@ -937,6 +970,7 @@ class MqttBridge:
         self._pub(self.t_state, json.dumps(payload))
         # traducido (ver el comentario equivalente en publish_discovery más arriba)
         self._pub(f"conga/{self.node}/warning", t(self._lang(), s.warning or ""))
+        self._pub_reported()
         active = s.state in ("cleaning", "mapping")
         area = self._session_stat("area", s.area, active)
         if area is not None:

@@ -614,6 +614,11 @@ def _state_dict():
     d["zone_now"] = z.get("points") if z.get("kind") == "clean_zone" else None
     d["points_now"] = z.get("points") if z.get("kind") == "clean_points" else None
     d["firstrun_notice"] = ctx.first_run["notice"]
+    if LEGACY:                               # succión/agua que INFORMA el robot (campos 8/12), con respaldo
+        from conga_core.legacy.robot import reported_fan_name, reported_water_name
+        st = ctx.robot.state
+        d["reported"] = {"fan": reported_fan_name(getattr(st, "reported_fan", None)) or d["prefs"].get("fan"),
+                         "water": reported_water_name(getattr(st, "reported_water", None)) or d["prefs"].get("water")}
     return d
 
 
