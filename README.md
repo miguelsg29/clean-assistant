@@ -15,8 +15,8 @@ WebSocket + JSON + Protobuf, not supported by those projects).
 > **Model compatibility:** these Congas use the **3irobotix** platform. Some newer models
 > (e.g. the **8290 / Immortal** line) are **Tuya-based**: they're supported by a new
 > **experimental `tuya` backend** (no map yet) — see [Tuya-based Congas](#tuya-based-congas-8290--tuya-backend-experimental).
-> Older Congas (**3090 / 3490 / 4090**) use a different 3irobotix protocol: they're supported
-> by an **experimental `legacy` backend** — see [Older Congas](#older-congas-3090--3490--4090--legacy-backend-experimental).
+> Older Congas (**3090 / 3490 / 4090 / 5090**) use a different 3irobotix protocol: they're supported
+> by an **experimental `legacy` backend** — see [Older Congas](#older-congas-3090--3490--4090--5090--legacy-backend-experimental).
 > **Rowenta X-plorer Serie 80** (RobArt RobEye platform): **experimental `robeye` backend** — see
 > [Rowenta X-plorer Serie 80](#rowenta-x-plorer-serie-80--robeye-backend-experimental).
 
@@ -292,7 +292,7 @@ The web ends up at `http://this-host:8000` and the robot's servers at `:9090` (c
 and `:8001/:8002/:8006` (OTA/history). Set your time zone in `TZ` (`.env`, Europe/Madrid by
 default) so schedules fire at the right time. The certificates, maps, zones, schedules,
 history, identity and view are stored in `./data` (persistent). For an older Conga
-(3090 / 3490 / 4090) set `CONGA_BACKEND=legacy` in `.env`; it uses ports `4010/4030/4050`.
+(3090 / 3490 / 4090 / 5090) set `CONGA_BACKEND=legacy` in `.env`; it uses ports `4010/4030/4050`.
 
 **Several robots:** run one installation per robot, each with its own `.env`, data folder and
 **`MQTT_NODE`** (its name in the MQTT topics, so they can share a broker). Two robots that use port 9090
@@ -332,7 +332,7 @@ clean-assistant/
 │   ├── ws.py             # WebSocket utilities (handshake, frames)
 │   ├── config.py         # robot identity + synthetic JWT
 │   ├── jsonstore.py      # data files: atomic writes and recovery
-│   ├── legacy/           # Conga 3090 / 3490 / 4090 backend (TCP 4010/4030/4050)
+│   ├── legacy/           # Conga 3090 / 3490 / 4090 / 5090 backend (TCP 4010/4030/4050)
 │   ├── robeye/           # Rowenta X-plorer Serie 80 backend (local HTTP API)
 │   └── tuya/             # Tuya-based Congas backend (local protocol)
 ├── backend/
@@ -384,7 +384,7 @@ Home Assistant shows the real model (from the robot's `project_type`). If you tr
 model, please [open an issue](https://github.com/miguelsg29/clean-assistant/issues) with your
 `PROJECT_TYPE` and what does/doesn't work — I'll add it so it's recognized by name.
 
-### Older Congas (3090 / 3490 / 4090) — `legacy` backend (experimental)
+### Older Congas (3090 / 3490 / 4090 / 5090) — `legacy` backend (experimental)
 
 The older 3irobotix generation speaks a **different protocol**: plain TCP on ports
 **4010 / 4030 / 4050** with binary frames + Protobuf (the one
@@ -439,6 +439,7 @@ fire.
 - A robot-side quirk: sending **"go to a spot"** in the middle of a clean and then
   **"return to dock"** can leave the robot searching for the dock for several minutes (about
   15 in one test on a 4090) before it docks by itself.
+- **Conga 5090:** room cleaning, no-go zones and a 13-room map confirmed on a real one by @lqtx (#69).
 - On a 4090, **the "Eco" level turns the fan off** (only the brushes run), so Clean Assistant calls it
   **"No suction"** on these models. The robot keeps at most **10 no-go zones**.
   Measurements, commands to check your own robot and more quirks:

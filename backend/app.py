@@ -1337,7 +1337,7 @@ async def lifespan(app: FastAPI):
     ctx.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.39.11", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.39.12", lifespan=lifespan)
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.12
+- **Tras reiniciar, Home Assistant conserva los m² y el tiempo de la última limpieza**, en vez de mostrar 0. Gracias a
+  @NotasAnte (#68).
+- **Conga 3xxx/4xxx: dos sensores nuevos en Home Assistant, «Potencia (robot)» y «Agua (robot)»**, con el nivel que
+  informa el robot. Puede no coincidir con el que pediste. Gracias a @NotasAnte (#67).
+- El Conga 5090 funciona con el backend `legacy`: confirmado por @lqtx (#69).
+
 ## 0.39.11
 - **Conga 3xxx/4xxx: la succión «Eco» pasa a llamarse «Sin succión»**, porque en un 4090 apaga el ventilador y solo
   giran los cepillos. Las automatizaciones de Home Assistant que usan «Eco» siguen funcionando. Gracias a

@@ -22,7 +22,7 @@ Other robots need **Robot type** changed first:
 
 | Robot | Robot type | You also need |
 |---|---|---|
-| Conga 3090, 3490, 4090 | `legacy` | Point only `cecotec.das.3irobotix.net` to Home Assistant |
+| Conga 3090, 3490, 4090, 5090 | `legacy` | Point only `cecotec.das.3irobotix.net` to Home Assistant |
 | Rowenta X-plorer Serie 80 | `robeye` | Nothing else |
 | Conga 8290 (Tuya) | `tuya` | The device ID and the local key |
 
@@ -58,7 +58,7 @@ Para otros robots, cambia antes el **Tipo de robot**:
 
 | Robot | Tipo de robot | Además necesitas |
 |---|---|---|
-| Conga 3090, 3490, 4090 | `legacy` | Apuntar solo `cecotec.das.3irobotix.net` a Home Assistant |
+| Conga 3090, 3490, 4090, 5090 | `legacy` | Apuntar solo `cecotec.das.3irobotix.net` a Home Assistant |
 | Rowenta X-plorer Serie 80 | `robeye` | Nada más |
 | Conga 8290 (Tuya) | `tuya` | El ID de dispositivo y la local key |
 

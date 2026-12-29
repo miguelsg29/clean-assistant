@@ -14,8 +14,8 @@ neerlandés, catalán y polaco). En la línea de Valetudo/Congatudo, pero para l
 > **Compatibilidad de modelos:** estos Conga usan la plataforma **3irobotix**. Algunos
 > modelos nuevos (p. ej. la línea **8290 / Immortal**) son **Tuya**: los soporta un nuevo
 > **backend `tuya` experimental** (aún sin mapa) — ver [Conga sobre Tuya](#conga-sobre-tuya-8290--backend-tuya-experimental).
-> Los Conga antiguos (**3090 / 3490 / 4090**) usan otro protocolo de 3irobotix: los soporta un
-> **backend `legacy` experimental** — ver [Conga antiguos](#conga-antiguos-3090--3490--4090--backend-legacy-experimental).
+> Los Conga antiguos (**3090 / 3490 / 4090 / 5090**) usan otro protocolo de 3irobotix: los soporta un
+> **backend `legacy` experimental** — ver [Conga antiguos](#conga-antiguos-3090--3490--4090--5090--backend-legacy-experimental).
 > **Rowenta X-plorer Serie 80** (plataforma RobEye de RobArt): **backend `robeye` experimental** —
 > ver [Rowenta X-plorer Serie 80](#rowenta-x-plorer-serie-80--backend-robeye-experimental).
 
@@ -296,7 +296,7 @@ La web queda en `http://este-host:8000` y los servidores del robot en `:9090` (c
 y `:8001/:8002/:8006` (OTA/historial). Pon tu zona horaria en `TZ` (`.env`, Europe/Madrid por
 defecto) para que los horarios salten a su hora. Los certificados, mapas, zonas, horarios,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
-(3090 / 3490 / 4090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
+(3090 / 3490 / 4090 / 5090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
 
 **Varios robots:** una instalación por robot, cada una con su `.env`, su carpeta de datos y su
 **`MQTT_NODE`** (su nombre en los topics MQTT, para compartir el broker). Dos robots que usen el puerto
@@ -336,7 +336,7 @@ clean-assistant/
 │   ├── ws.py             # utilidades WebSocket (handshake, frames)
 │   ├── config.py         # identidad del robot + JWT sintético
 │   ├── jsonstore.py      # ficheros de datos: guardado de una vez y recuperación
-│   ├── legacy/           # backend Conga 3090 / 3490 / 4090 (TCP 4010/4030/4050)
+│   ├── legacy/           # backend Conga 3090 / 3490 / 4090 / 5090 (TCP 4010/4030/4050)
 │   ├── robeye/           # backend Rowenta X-plorer Serie 80 (API HTTP local)
 │   └── tuya/             # backend Conga sobre Tuya (protocolo local)
 ├── backend/
@@ -388,7 +388,7 @@ Home Assistant muestra el modelo real (según el `project_type` del robot). Si p
 modelo, [abre un issue](https://github.com/miguelsg29/clean-assistant/issues) con tu
 `PROJECT_TYPE` y qué funciona o no — lo añado para que se reconozca por su nombre.
 
-### Conga antiguos (3090 / 3490 / 4090) — backend `legacy` (experimental)
+### Conga antiguos (3090 / 3490 / 4090 / 5090) — backend `legacy` (experimental)
 
 La generación antigua de 3irobotix habla **otro protocolo**: TCP en claro en los puertos
 **4010 / 4030 / 4050** con tramas binarias + Protobuf (el que implementan
@@ -444,6 +444,7 @@ tiene que estar encendido para que salten.
 - Una peculiaridad del robot: si mandas **"ir a un punto"** a mitad de una limpieza y después
   **"volver a la base"**, el robot puede pasar varios minutos buscando la base (unos 15 en una
   prueba con un 4090) antes de llegar a ella por sí solo.
+- **Conga 5090:** limpieza por habitaciones, zonas prohibidas y un mapa de 13 habitaciones, confirmados en uno real por @lqtx (#69).
 - En un 4090, **el nivel "Eco" apaga el ventilador** (solo giran los cepillos), así que Clean
   Assistant lo llama **"Sin succión"** en estos modelos. El robot guarda como mucho
   **10 zonas prohibidas**. Medidas, comandos para comprobarlo en tu robot y más peculiaridades: [Notas del Conga 4090](docs/conga-4090.es.md).
