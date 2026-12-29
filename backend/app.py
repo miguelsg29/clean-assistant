@@ -27,16 +27,18 @@ from fastapi.staticfiles import StaticFiles
 from conga_core import commands as cmd
 from conga_core import jsonstore
 from conga_core import map as cmap
-from conga_core.config import load_env, save_identity
+from conga_core.config import load_env, load_identity, real_mac, real_sn, save_identity
 from conga_core.state import BATTERY_FROM_100
 from backend.mock import MockRobot
 from backend.schedules import suggested_plans, plan_from_order, run_controls, app_order_name
-from backend.mqtt_bridge import MqttBridge
+from backend.mqtt_bridge import MqttBridge, main_node
 from backend import diag
 from backend.backups import Backups
 from backend.due import clamp_days, due_rooms, entry_ts as _entry_ts
-from backend.robot_context import RobotContext
+from backend.robot_context import CurrentRobot, RobotContext
+from backend.robots import find_secondaries, robot_folders
 from backend.cloud_stub import LocalCloud
+from conga_core.server import RobotServer
 from backend.i18n import VALID_LANGS, t
 
 STATIC = Path(__file__).parent / "static"
@@ -147,10 +149,25 @@ if MODE == "real":
 else:
     robot = MockRobot()
 
-# estado de este robot: almacenes (zonas, horarios, mapas, historial, batería, sensores), sesión,
-# preferencias y puente MQTT. Un solo robot por instalación, con sus datos en DATA_DIR (#48).
-# Se termina de preparar al final del módulo, en _init_robot.
-ctx = RobotContext(robot=robot, data_dir=DATA_DIR)
+# estado de cada robot: almacenes (zonas, horarios, mapas, historial, batería, sensores), sesión,
+# preferencias y puente MQTT. El principal, con sus datos en DATA_DIR, y los que haya en
+# DATA_DIR/robots/ (#48, solo gen. nueva). `ctx` es el único que hay o, con varios, el activo en cada
+# momento (ver CurrentRobot). Se terminan de preparar al final del módulo, en _init_robot.
+contexts = [RobotContext(robot=robot, data_dir=DATA_DIR)]
+_mqtt_nodes = {}         # RobotContext.id -> nombre en los topics de los robots que no son el principal
+# basta con que haya carpetas: si un robot se queda fuera por tener mal su identidad, seguirá llamando, y
+# con un solo robot todo lo que llega se da por suyo
+MULTI = MODE == "real" and BACKEND_NAME == "new" and bool(robot_folders(DATA_DIR))
+_ignored = []            # RobotConfig de los que se quedan fuera
+if MULTI:
+    if not robot.cfg.configured or robot.cfg.did != int(env("ROBOT_DID", "123456")):
+        robot.cfg.auth_jwt = ""      # quién es sale de su identity.json: el JWT del entorno puede ser el de otro
+    _secondaries, _ignored = find_secondaries(DATA_DIR, robot.cfg, main_node(env))
+    for _s in _secondaries:
+        contexts.append(RobotContext(robot=RealRobot(_s.cfg, logger=lambda m, _id=_s.id: print(f"[{_id}] {m}")),
+                                     data_dir=_s.cfg.data_dir, id=_s.id, name=_s.name))
+        _mqtt_nodes[_s.id] = _s.node
+ctx = CurrentRobot() if MULTI else contexts[0]
 
 # ------- valores por defecto de PRIMER ARRANQUE (solo instalación nueva) -------
 # En una instalación nueva se aplican una vez: actualizaciones automáticas (OTA) desactivadas
@@ -1063,6 +1080,7 @@ def _sensor_step():
 
 
 async def _loop():
+    """Uno por robot: así un navegador lento de uno no retrasa los horarios ni las copias de otro."""
     while True:
         await asyncio.sleep(LOOP_S)
         await _step("robot", lambda: ctx.robot.tick())
@@ -1285,7 +1303,8 @@ async def lifespan(app: FastAPI):
             asyncio.run_coroutine_threadsafe(broadcast_schedules(), loop)
 
     def _connect(c: RobotContext):
-        """Deja el robot listo para arrancar: su último mapa, su modo de enlace y sus avisos."""
+        """Deja el robot listo para arrancar: su último mapa, su modo de enlace y sus avisos. Los avisos
+        llegan desde los hilos del robot, así que cada uno lleva el suyo fijado."""
         # muestra el mapa guardado de la vez anterior aunque el robot aún no haya enviado uno
         if MODE == "real" and getattr(c.robot, "map", None) is None:
             cached = _load_map()
@@ -1295,8 +1314,9 @@ async def lifespan(app: FastAPI):
         # identidad del propio robot de sus peticiones OTA (_auto_provision, sin nube). Arrancamos
         # en cloud como RESERVA (si solo se redirige tcp-cecotec, se captura del relay); en cuanto
         # llega la OTA al cloud_stub, _auto_provision configura CA y cambia a local por su cuenta.
-        # (la gen. legacy no necesita provisión: el robot manda su identidad al registrarse)
-        if MODE == "real" and not LEGACY and not LOCAL_API and not c.robot.cfg.configured:
+        # (la gen. legacy no necesita provisión: el robot manda su identidad al registrarse; con varios
+        # robots no se aprende, podría ser la de otro: hay que importarla)
+        if MODE == "real" and not LEGACY and not LOCAL_API and not MULTI and not c.robot.cfg.configured:
             c.robot.link = "cloud"
             print("[provision] primer arranque: aprendo la identidad del robot "
                   "(local por OTA; cloud como reserva)")
@@ -1304,15 +1324,22 @@ async def lifespan(app: FastAPI):
             saved_link = _load_link()      # respeta el último modo elegido (local/cloud)
             if saved_link:
                 c.robot.link = saved_link
-        c.robot.on_update = on_update
-        c.robot.on_map = on_map
-        c.robot.on_pose = lambda: asyncio.run_coroutine_threadsafe(broadcast_pose(), loop)
-        c.robot.on_orders = on_orders
-        c.robot.on_provision = on_provision
+        c.robot.on_update = _bind(c, on_update)
+        c.robot.on_map = _bind(c, on_map)
+        c.robot.on_pose = _bind(c, lambda: asyncio.run_coroutine_threadsafe(broadcast_pose(), loop))
+        c.robot.on_orders = _bind(c, on_orders)
+        if not MULTI:
+            c.robot.on_provision = on_provision
 
-    _connect(ctx)
+    main, robots = contexts[0], [c.robot for c in contexts]
+    for c in contexts:
+        with c.active():
+            _connect(c)
     try:
-        ctx.robot.start()
+        if MULTI:              # un solo puerto: cada conexión, al robot que diga ser
+            RobotServer(robots, alone=False, ignored=_ignored).start()
+        else:
+            main.robot.start()
     except Exception as e:
         print(f"[robot] no se pudo arrancar el servidor ({MODE}): {e}")
     # cloud LOCAL: suplanta OTA (para que el robot no dependa de la nube ni actualice firmware)
@@ -1320,24 +1347,38 @@ async def lifespan(app: FastAPI):
     # redirigir por DNS los dominios de Cecotec a este servidor (ver cloud_stub.py).
     # Solo gen. nueva: la legacy no usa estos servicios TLS (su OTA es HTTP en otros puertos).
     if MODE == "real" and not LEGACY and not LOCAL_API:
-        def _on_report(rep, _robot):
-            if _ingest_report(rep):
-                asyncio.run_coroutine_threadsafe(broadcast_history(), loop)
+        def _on_report(rep, robot):
+            with next(c for c in contexts if c.robot is robot).active():
+                if _ingest_report(rep):
+                    asyncio.run_coroutine_threadsafe(broadcast_history(), loop)
         try:
-            LocalCloud(ctx.robot.cfg.cert_path, ctx.robot.cfg.key_path, [ctx.robot],
-                       on_report=_on_report, on_identity=_auto_provision, logger=print).start()
+            LocalCloud(main.robot.cfg.cert_path, main.robot.cfg.key_path, robots,
+                       on_report=_on_report, on_identity=_auto_provision, logger=print,
+                       alone=not MULTI, ignored=_ignored).start()
         except Exception as e:
             print(f"[cloud-local] no se pudo arrancar: {e}")
-    ctx.mqtt.start()
+    for c in contexts:
+        c.mqtt.start()
     print(f"[Clean Assistant] v{app.version} modo={MODE} backend={BACKEND_NAME} "
           f"(hora local UTC{datetime.datetime.now().astimezone().strftime('%z')})")
-    task = asyncio.create_task(_loop())
+    if MULTI:
+        print(f"[robots] atendidos: el principal{''.join(', ' + c.id for c in contexts[1:])}")
+    tasks = []
+    for c in contexts:
+        with c.active():                     # la tarea se queda con su robot
+            tasks.append(asyncio.create_task(_loop()))
     yield
-    task.cancel()
-    ctx.mqtt.stop()
+    for task in tasks:
+        task.cancel()
+    for c in contexts:
+        c.mqtt.stop()
 
 
 app = FastAPI(title="Clean Assistant", version="0.39.12", lifespan=lifespan)
+
+if MULTI:
+    from backend.robot_path import RobotPath
+    app.add_middleware(RobotPath, contexts=contexts)      # antes que PasswordGate: así queda por dentro
 
 # Contraseña opcional para la interfaz y la API (Docker): ver backend/auth.py. Sin UI_PASSWORD no cambia nada.
 _ui_password = env("UI_PASSWORD")
@@ -2346,7 +2387,18 @@ _started = time.time()
 
 
 def _private_values() -> dict:
-    """Valores conocidos que no deben salir en el informe: {valor: marca}."""
+    """Valores conocidos que no deben salir en el informe: {valor: marca}. Los de todos los robots,
+    porque el registro que lleva es común."""
+    out = {}
+    for c in contexts:
+        with c.active():
+            out.update(_private_values_of_robot())
+    for cfg in _ignored:                 # el registro nombra también a los que no se atienden
+        out.update({str(v): "robot" for v in (cfg.did, cfg.sn, cfg.mac) if v})
+    return out
+
+
+def _private_values_of_robot() -> dict:
     out = {}
 
     def add(label, *values):
@@ -2425,6 +2477,18 @@ def identity_export():
             "factory_id": c.factory_id, "project_type": c.project_type}
 
 
+def _is_of_another_robot(ident: dict) -> bool:
+    def ids(did, sn, mac):
+        return {(k, v) for k, v in (("did", did), ("sn", real_sn(sn)), ("mac", real_mac(mac))) if v}
+    me = ctx.robot.cfg
+    if me.configured and (ident["did"] != me.did or real_sn(me.sn) and ident.get("sn", me.sn) != me.sn):
+        return True
+    # tampoco de uno de los que se quedan fuera, salvo en lo que ya era suyo: puede que sobren por repetirlo
+    new = ids(ident["did"], ident.get("sn"), ident.get("mac")) - (ids(me.did, me.sn, me.mac) if me.configured else set())
+    others = [c.robot.cfg for c in contexts if c.robot is not ctx.robot] + _ignored
+    return any(new & ids(o.did, o.sn, o.mac) for o in others)
+
+
 @app.post("/api/identity/import")
 async def identity_import(payload: dict):
     """Restaura la identidad del robot desde una exportación (la «llave de recuperación»).
@@ -2438,13 +2502,18 @@ async def identity_import(payload: dict):
         try:
             if payload.get(k) not in (None, "", 0, "0"):
                 ident[k] = int(payload[k])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             pass
     for k in ("sn", "mac", "factory_id", "project_type"):
         if payload.get(k):
             ident[k] = str(payload[k])
     if not ident.get("did") or not ident.get("userid"):
         return {"ok": False, "error": "La identidad no trae DID/userid válidos."}
+    if MULTI and _is_of_another_robot(ident):
+        return {"ok": False, "error": "Esa identidad es de otro robot. Con varios robots no se puede cambiar "
+                                      "la de uno por la de otro."}
+    if MULTI:                 # conserva lo que se le haya añadido (su nombre y su nodo MQTT)
+        ident = {**load_identity(ctx.identity_path), **ident}
     save_identity(ident, ctx.identity_path)
     ctx.robot.cfg.apply_identity(ident)
     try:
@@ -2481,11 +2550,17 @@ async def websocket(ws: WebSocket):
         ctx.clients.discard(ws)
 
 
+def _bind(c: RobotContext, fn):
+    """`fn` para llamarla desde otro hilo: con el robot fijado, si hay varios entre los que elegir."""
+    return c.bind(fn) if MULTI else fn
+
+
 def _init_robot(c: RobotContext):
     """Termina de preparar un robot: primer arranque, preferencias guardadas, puente MQTT y copias."""
+    bind = partial(_bind, c)                 # para lo que se llama desde los hilos del robot o de MQTT
     c.schedules.project_type = lambda: getattr(getattr(c.robot, "cfg", None), "project_type", None)
     if hasattr(c.robot, "rooms_meta"):
-        c.robot.rooms_meta = _rooms_meta
+        c.robot.rooms_meta = bind(_rooms_meta)
     _decide_first_run()                      # antes de que el robot cree ficheros de estado
     c.view_settings = _load_view()
     # Actualizaciones automáticas (OTA) OFF por defecto: el robot las reactiva al reconectar, así que
@@ -2497,9 +2572,11 @@ def _init_robot(c: RobotContext):
 
     # Puente MQTT opcional para Home Assistant (montado sobre el mismo robot). Solo se conecta y
     # publica si MQTT_HOST está definido.
-    c.mqtt = MqttBridge(c.robot, c.schedules, env, _map_head_id, _rooms_meta, persist=_save_prefs)
+    others = {f"conga_{o.robot.cfg.did}" for o in contexts if o is not c} if MULTI else ()
+    c.mqtt = MqttBridge(c.robot, c.schedules, env, bind(_map_head_id), bind(_rooms_meta),
+                        persist=bind(_save_prefs), node=_mqtt_nodes.get(c.id), other_uids=others)
     c.mqtt.seed_last_clean(c.history.last_clean())              # m² y tiempo de la última, tras reiniciar
-    c.mqtt.held_rooms_provider = _held_rooms                    # con un mapa temporal, las del guardado
+    c.mqtt.held_rooms_provider = bind(_held_rooms)              # con un mapa temporal, las del guardado
     c.mqtt.map_image_live = c.ui_prefs["map_image_live"]        # mapa en vivo como imagen: OFF por defecto
     c.mqtt.map_image_live_s = c.ui_prefs["map_image_interval"]  # intervalo del mapa en vivo, 5-30 s
     c.mqtt.view_provider = lambda: c.view_settings              # la imagen sale con la misma vista que la UI
@@ -2512,16 +2589,19 @@ def _init_robot(c: RobotContext):
     c.mqtt.prefs.update(c.loaded_clean_prefs)
     if hasattr(c.robot, "clean_prefs"):
         c.robot.clean_prefs = lambda: c.mqtt.prefs
-    c.mqtt.due_provider = lambda: [r["id"] for r in _due_rooms()]   # botón «Limpiar lo que toca» en HA
-    c.mqtt.pre_clean_resend = _resend_zones_and_prefs           # reenvío opcional (resend_before_clean)
-    c.mqtt.ha_notify_provider = _on_mqtt_connectivity_change    # avisa a HA si se pierde la conexión MQTT
+    c.mqtt.due_provider = bind(lambda: [r["id"] for r in _due_rooms()])   # botón «Limpiar lo que toca» en HA
+    c.mqtt.pre_clean_resend = bind(_resend_zones_and_prefs)     # reenvío opcional (resend_before_clean)
+    if c is contexts[0]:                     # avisa a HA si se pierde la conexión MQTT: con uno basta
+        c.mqtt.ha_notify_provider = bind(_on_mqtt_connectivity_change)
     c.backups = Backups(c.data("backups"), partial(_config_export, c))
 
 
-_init_robot(ctx)
-# `robot`, `mqtt` y `backups` quedan también como nombres del módulo, por compatibilidad: son los mismos
-# objetos que los de ctx (no reasignarlos: cambia sus atributos o crea otro contexto).
-mqtt, backups = ctx.mqtt, ctx.backups
+for _c in contexts:
+    with _c.active():
+        _init_robot(_c)
+# `robot`, `mqtt` y `backups` quedan también como nombres del módulo, por compatibilidad: son los objetos
+# del robot principal (no reasignarlos: cambia sus atributos o crea otro contexto).
+mqtt, backups = contexts[0].mqtt, contexts[0].backups
 
 
 # El frontend (estático) se sirve en la raíz. Debe ir DESPUÉS de las rutas /api y /ws.

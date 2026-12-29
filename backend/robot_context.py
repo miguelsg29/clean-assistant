@@ -1,16 +1,24 @@
 """Estado de UN robot en Clean Assistant.
 
 Lo que antes eran variables globales de backend/app.py (almacenes, sesión de limpieza, mapeo en
-curso, preferencias, puente MQTT…) vive aquí, agrupado por robot. Hoy hay un solo robot por
-instalación y app.py crea un único contexto (`ctx`) sobre DATA_DIR, con los mismos ficheros de
-siempre. Es el primer paso para poder atender varios robots en una instalación (#48): cada uno
-tendrá su contexto, con sus datos y su puente MQTT.
+curso, preferencias, puente MQTT…) vive aquí, agrupado por robot. Con un solo robot, `ctx` en app.py es
+su contexto, sobre DATA_DIR y con los mismos ficheros de siempre.
+
+Con varios (#48), cada uno tiene su contexto y `ctx` es un `CurrentRobot`: el del robot para el que se
+está trabajando. Lo fijan la dirección de cada petición web y, en los avisos que llegan desde los hilos
+del robot o de MQTT, `RobotContext.bind`. Si nadie lo ha fijado, falla: elegir uno por defecto acabaría
+mandando a un robot las órdenes de otro.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
+import inspect
 import os
 import re
+import traceback
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -47,7 +55,9 @@ def robot_data_dir(base: str, sn) -> str:
 @dataclass(eq=False)
 class RobotContext:
     robot: Any          # RealRobot, LegacyRobot, RobEyeRobot, TuyaRobot o MockRobot
-    data_dir: str       # carpeta de sus datos (hoy, DATA_DIR)
+    data_dir: str       # carpeta de sus datos (la del principal, DATA_DIR)
+    id: str = ""        # su nombre en la web, /robots/<id>/ (el principal no lleva)
+    name: str = ""
 
     # almacenes persistentes: se crean en __post_init__, cada uno con su fichero en data_dir
     zones: ZoneStore = field(init=False)              # zonas de Clean Assistant
@@ -97,6 +107,26 @@ class RobotContext:
         self.battery_health = BatteryHealth(self.data("battery_health.json"))
         self.sensor_care = SensorCare(self.data("sensor_care.json"))
 
+    @contextlib.contextmanager
+    def active(self):
+        """Dentro, `ctx` es este robot (también en las tareas y corrutinas que se lancen desde ahí)."""
+        token = _current.set(self)
+        try:
+            yield self
+        finally:
+            _current.reset(token)
+
+    def bind(self, fn):
+        """`fn`, pero trabajando siempre para este robot. Para lo que se llama desde otros hilos."""
+        if inspect.iscoroutinefunction(fn):
+            raise TypeError("bind no vale para corrutinas: se ejecutan después, ya sin su robot")
+
+        @functools.wraps(fn)
+        def bound(*args, **kw):
+            with self.active():
+                return fn(*args, **kw)
+        return bound
+
     def data(self, name: str) -> str:
         return os.path.join(self.data_dir, name)
 
@@ -128,3 +158,31 @@ class RobotContext:
     @property
     def room_names_path(self) -> str:
         return self.data("room_names.json")
+
+
+_current: ContextVar[RobotContext] = ContextVar("robot")
+
+
+class MissingRobot(RuntimeError):
+    """Se ha usado `ctx` sin saber para qué robot."""
+    count = 0
+
+
+class CurrentRobot:
+    """`ctx` cuando hay varios robots: se comporta como el RobotContext activo en cada momento."""
+
+    def __getattr__(self, name):
+        return getattr(self._now(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self._now(), name, value)
+
+    def _now(self) -> RobotContext:
+        c = _current.get(None)
+        if c is None:
+            MissingRobot.count += 1
+            # se escribe aquí: hay quien llama a los avisos del robot dentro de un `except: pass`
+            print("[robots] FALLO: no se sabe para qué robot es esto; no se hace\n"
+                  + "".join(traceback.format_stack(limit=6)[:-2]).rstrip())
+            raise MissingRobot("no se sabe para qué robot es esto")
+        return c

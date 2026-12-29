@@ -36,7 +36,7 @@ def robot_folders(base: str) -> list[str]:
     try:
         # todo lo que no sea un fichero suelto: una carpeta que no se deja mirar también cuenta
         return sorted(n for n in os.listdir(folder) if not os.path.isfile(os.path.join(folder, n)))
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError as e:                # está, pero no se puede leer: no es lo mismo que no tener más robots
         return [f"({e.strerror or e})"]
@@ -55,8 +55,8 @@ def find_secondaries(base: str, main: RobotConfig, main_node: str, log=print):
     for n in names:
         ident: dict = {}
         try:
+            ident = load_identity(os.path.join(base, "robots", n, "identity.json"))
             path = robot_data_dir(base, n)
-            ident = load_identity(os.path.join(path, "identity.json"))
             why = _why_not(ident, n)
         except ValueError as e:             # la carpeta no se llama como un SN
             why = str(e)
@@ -72,7 +72,7 @@ def find_secondaries(base: str, main: RobotConfig, main_node: str, log=print):
         if why:
             log(f"[robots] no se atiende al robot de robots/{n}: {why}")
             ignored += [RobotConfig(did=0, sn=n, mac=""),
-                        RobotConfig(did=ident.get("did"), sn=ident.get("sn"), mac=ident.get("mac"))]
+                        RobotConfig(did=_number(ident.get("did")), sn=ident.get("sn"), mac=ident.get("mac"))]
         else:
             out.append(new)
     return out, ignored
@@ -81,7 +81,7 @@ def find_secondaries(base: str, main: RobotConfig, main_node: str, log=print):
 def _number(value) -> int:
     """Un número entero tal cual, o 0: int() convertiría 222.9 o true en el DID de otro robot."""
     text = "" if isinstance(value, bool) else str(value).strip()
-    return int(text) if re.fullmatch(r"[0-9]{1,18}", text) else 0
+    return int(text) if re.fullmatch(r"0{0,99}[0-9]{1,18}", text) else 0
 
 
 def _why_not(ident: dict, folder: str):
