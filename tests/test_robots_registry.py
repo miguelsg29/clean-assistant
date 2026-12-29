@@ -148,6 +148,8 @@ from backend import app as A
 from conga_core.server import RobotServer
 from backend.cloud_stub import LocalCloud
 assert A.MULTI and len(A.contexts) == 1 and A.robot.cfg.did == 111
+with A.contexts[0].active():                     # con uno solo atendido no hay nada que elegir
+    assert "multi" not in A.get_info() and "/api/robots" not in [getattr(r, "path", "") for r in A.app.routes]
 seen = []
 A.RobotServer = lambda robots, **kw: seen.append(RobotServer(robots, **kw)) or type("S", (), {"start": lambda s: None})()
 LocalCloud.start = lambda self: seen.append(self)

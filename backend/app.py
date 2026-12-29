@@ -160,6 +160,7 @@ _mqtt_nodes = {}         # RobotContext.id -> nombre en los topics de los robots
 MULTI = MODE == "real" and BACKEND_NAME == "new" and bool(robot_folders(DATA_DIR))
 _ignored = []            # RobotConfig de los que se quedan fuera
 if MULTI:
+    contexts[0].name = str(load_identity(contexts[0].identity_path).get("name") or "").strip()
     if not robot.cfg.configured or robot.cfg.did != int(env("ROBOT_DID", "123456")):
         robot.cfg.auth_jwt = ""      # quién es sale de su identity.json: el JWT del entorno puede ser el de otro
     _secondaries, _ignored = find_secondaries(DATA_DIR, robot.cfg, main_node(env))
@@ -1408,7 +1409,18 @@ def get_info():
             "map_image_interval": ctx.mqtt.map_image_live_s,
             "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
             "due_days": ctx.ui_prefs["due_days"],
-            "lang": ctx.ui_prefs["lang"]}
+            "lang": ctx.ui_prefs["lang"],
+            **({"multi": True} if len(contexts) > 1 else {})}       # la interfaz muestra el selector de robot
+
+
+if len(contexts) > 1:
+    @app.get("/api/robots")
+    def get_robots():
+        """Los robots de esta instalación, para elegir cuál se maneja: /robots/<id>/ (el principal, sin id)."""
+        names = [c.name or c.mqtt._model_names()[1] for c in contexts]
+        if len(set(names)) < len(names):               # si dos se llaman igual, numerados
+            names = [f"{n} ({i})" for i, n in enumerate(names, 1)]
+        return {"robots": [{"id": c.id, "name": n} for c, n in zip(contexts, names)]}
 
 
 def _supervisor_get(path: str):

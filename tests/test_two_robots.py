@@ -364,6 +364,11 @@ check(http("/api/info", headers={})[0] == 200 and http(PB + "/api/info", headers
       and http(PB + "/api/command", "", {**AUTH, "Origin": "http://otra.web"})[0] == 403,
       "la contraseña y el origen se exigen igual")
 
+check(http("/api/info")[1]["multi"] is True and http(PB + "/api/robots")[1] == http("/api/robots")[1]
+      == {"robots": [{"id": "", "name": "Conga 8090 Ultra"}, {"id": b.id, "name": "Arriba"}]}, "la lista para elegir robot")
+b.name = ""
+check([r["name"] for r in http("/api/robots")[1]["robots"]] == ["Conga 8090 Ultra (1)", "Conga 8090 Ultra (2)"],
+      "dos del mismo modelo sin nombre se distinguen")
 wait(lambda: a.last_backup_check and b.last_backup_check, "el bucle de cada robot")
 
 # ---- uno se va: el otro sigue

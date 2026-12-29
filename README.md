@@ -294,8 +294,22 @@ default) so schedules fire at the right time. The certificates, maps, zones, sch
 history, identity and view are stored in `./data` (persistent). For an older Conga
 (3090 / 3490 / 4090 / 5090) set `CONGA_BACKEND=legacy` in `.env`; it uses ports `4010/4030/4050`.
 
-**Several robots:** run one installation per robot, each with its own `.env`, data folder and
-**`MQTT_NODE`** (its name in the MQTT topics, so they can share a broker). Two robots that use port 9090
+**Several robots (experimental, only those that use port 9090):** one installation can drive them all, with
+every robot's DNS pointing to the same IP. The first one stays as it is, but it must already be set up (with its
+DID and serial number). To add another:
+
+1. Export its identity ("recovery key") from the installation that drives it now (it must include its DID
+   and serial number), and stop that installation.
+2. Save it as `./data/robots/<SN>/identity.json`, using the robot's serial number as the folder name. To keep its
+   maps, zones, schedules and history, copy the rest of its `data` there first.
+3. Optionally, add `"name"` (its name in the web interface) and `"mqtt_node"` (its name in the MQTT topics;
+   `conga_<DID>` by default) to the file. If it was already in Home Assistant with its own `MQTT_NODE`, use the
+   same one. Each robot needs a different one; the first robot's is `conga8090` unless you changed it.
+4. Restart. A selector to switch between robots appears at the top. If it doesn't, the `[robots]` lines in the
+   log say why.
+
+To go back to just the first one, move the `robots` folder out and restart. One installation per robot
+still works too, each with its own `.env`, data folder and **`MQTT_NODE`**; two robots that use port 9090 then
 need two host IPs, with each robot's DNS pointing to its own.
 
 **Security:** the web interface and the API have **no authentication by default**. In the Home
@@ -329,6 +343,7 @@ clean-assistant/
 │   ├── map.py            # map decoder (zlib + Protobuf)
 │   ├── mapimage.py       # map as a PNG image for Home Assistant
 │   ├── robot.py          # RealRobot: TLS+WebSocket control server (9090)
+│   ├── server.py         # port 9090 when there are several robots
 │   ├── ws.py             # WebSocket utilities (handshake, frames)
 │   ├── config.py         # robot identity + synthetic JWT
 │   ├── jsonstore.py      # data files: atomic writes and recovery
@@ -338,6 +353,7 @@ clean-assistant/
 ├── backend/
 │   ├── app.py            # FastAPI: REST + WebSocket + static + orchestration
 │   ├── robot_context.py  # everything that belongs to one robot
+│   ├── robots.py · robot_path.py                        # several robots: which ones, and which one each request is for
 │   ├── cloud_stub.py     # impersonates OTA (8001) and history (8002/8006); auto-provision
 │   ├── maps.py · zones.py · schedules.py · history.py   # persistent data, per map
 │   ├── battery.py · sensors.py · due.py                 # battery health, sensor reminder, what's due
