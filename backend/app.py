@@ -2498,6 +2498,7 @@ def _init_robot(c: RobotContext):
     # Puente MQTT opcional para Home Assistant (montado sobre el mismo robot). Solo se conecta y
     # publica si MQTT_HOST está definido.
     c.mqtt = MqttBridge(c.robot, c.schedules, env, _map_head_id, _rooms_meta, persist=_save_prefs)
+    c.mqtt.seed_last_clean(c.history.last_clean())              # m² y tiempo de la última, tras reiniciar
     c.mqtt.held_rooms_provider = _held_rooms                    # con un mapa temporal, las del guardado
     c.mqtt.map_image_live = c.ui_prefs["map_image_live"]        # mapa en vivo como imagen: OFF por defecto
     c.mqtt.map_image_live_s = c.ui_prefs["map_image_interval"]  # intervalo del mapa en vivo, 5-30 s

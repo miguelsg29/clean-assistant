@@ -38,6 +38,10 @@ class HistoryStore:
     def list(self, limit: int = 120) -> list[dict]:
         return list(reversed(self.entries[-limit:]))     # más recientes primero
 
+    def last_clean(self) -> dict | None:
+        """Última limpieza que llegó a limpiar algo (las de 0 m² no cuentan), o None."""
+        return next((e for e in reversed(self.entries) if e.get("kind") == "clean" and e.get("area")), None)
+
     def clear(self):
         self.entries = []
         self._save()
