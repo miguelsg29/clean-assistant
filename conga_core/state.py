@@ -106,6 +106,9 @@ class RobotState:
     work_mode: int | None = None      # workMode crudo (45 = modo automático de mapa nuevo)
     map_head_id: int | None = None
     map_name: str | None = None
+    reported_fan: int | None = None   # campo 8 (cleanPreference) del status: lo que el robot dice
+                                      # de la succión (escala del robot, 0-3)
+    reported_water: int | None = None # campo 12 (waterLevel) del status, si lo trae
     # ajustes reflejados (lo que sabemos del robot)
     quiet: dict | None = None       # {is_open, begin_time, end_time}
     voice: dict | None = None       # {voiceMode, volume}
