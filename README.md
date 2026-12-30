@@ -149,6 +149,8 @@ develop the interface without a Conga.
 ### 📊 Cleaning history
 - **Activity** tab: each cleaning (manual/scheduled type, rooms, m², duration, day and
   time) and the robot's warnings/errors.
+- If a **scheduled cleaning skips rooms** (a closed door, for example), it says so there and in a Home
+  Assistant notification. Only on models that report which room they are in.
 - Also fed by the **reports the robot uploads** (ingested without the cloud).
 
 ### 🔐 Cloud independence and backup

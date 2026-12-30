@@ -964,8 +964,10 @@ class MqttBridge:
         # 'mapping' (workMode 45 construyendo mapa) no es un estado válido de la entidad vacuum de HA:
         # se presenta como 'cleaning' (el robot se mueve y limpia mientras mapea).
         st = "cleaning" if s.state == "mapping" else s.state
-        state = self._debounce_dock(st if st in _VACUUM_STATES else "idle")
-        payload = {"state": state}
+        # al arrancar aún no se sabe: publicar «inactivo» lo dejaba así un minuto (_debounce_dock) con el
+        # robot en la base. Hasta que lo diga, HA conserva el último estado
+        known = s.state != "unknown"
+        payload = {"state": self._debounce_dock(st if st in _VACUUM_STATES else "idle")} if known else {}
         if s.battery is not None:
             payload["battery_level"] = s.battery
         try:
@@ -973,7 +975,8 @@ class MqttBridge:
         except (TypeError, ValueError):
             low_water = False
         payload["low_water"] = "ON" if low_water else "OFF"
-        self._pub(self.t_state, json.dumps(payload))
+        if known:
+            self._pub(self.t_state, json.dumps(payload))
         # traducido (ver el comentario equivalente en publish_discovery más arriba)
         self._pub(f"conga/{self.node}/warning", t(self._lang(), s.warning or ""))
         self._pub_reported()

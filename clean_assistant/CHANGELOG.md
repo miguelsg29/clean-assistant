@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.0
+- **Aviso cuando una limpieza programada se deja habitaciones**, por ejemplo por una puerta cerrada: hasta ahora el
+  robot volvía a la base sin decir nada. Sale en la pestaña Actividad y como notificación de Home Assistant, que se
+  retira sola cuando la siguiente las limpia todas. No avisa si mandas tú el robot a la base.
+- **Al reiniciar Clean Assistant, el robot ya no sale un minuto como «inactivo» en Home Assistant** estando en la base.
+
 ## 0.40.0
 - **Varios robots en una sola instalación (experimental, de momento solo con Docker).** Para los que usan el puerto
   9090: cada uno con su mapa, historial, horarios y entidades en Home Assistant, y un selector arriba para pasar de uno

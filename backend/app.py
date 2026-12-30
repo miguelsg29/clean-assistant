@@ -15,6 +15,7 @@ import os
 import platform
 import socket
 import sys
+import threading
 import time
 import traceback
 from contextlib import asynccontextmanager
@@ -512,7 +513,8 @@ def _track_session():
                            # limpia: 3890 Ultra, #30)
                            "planned": list(pids) if ts - pts < 120 else [],
                            # zona dibujada en el mapa: no cuenta como limpiar la habitación
-                           "zone": bool(ctx.zone_clean and ts - ctx.zone_clean["ts"] < 120)}
+                           "zone": bool(ctx.zone_clean and ts - ctx.zone_clean["ts"] < 120),
+                           "expected": _schedule_rooms(sched, s.map_head_id)}
         ss = ctx.session
         ss["last_active"] = time.time()
         if s.cleaning_room and int(s.cleaning_room) not in ss["rooms"]:
@@ -526,9 +528,37 @@ def _track_session():
         idle_for = time.time() - ctx.session.get("last_active", ctx.session["start"])
         if s.state == "docked" or idle_for > 180:
             entry = _finish_session(ctx.session)
+            if entry and entry["type"] == "programada":
+                _notify_skipped(entry)
             ctx.session = None
             return entry
     return None
+
+
+def _schedule_rooms(name, mapid) -> list:
+    """Habitaciones (ids) del horario `name` de ese mapa, o [] si no se conoce o es ambiguo."""
+    if not name or not mapid:
+        return []
+    found = [p for p in ctx.schedules.for_map(mapid)
+             if p.get("enable", True) and (p.get("name") or "").strip().lower() == name.strip().lower()]
+    return [int(r["room"]) for r in found[0].get("rooms") or [] if r.get("room")] if len(found) == 1 else []
+
+
+RECHARGE_PCT = 30
+
+
+def _skipped_rooms(ss) -> list:
+    """Habitaciones del horario por las que el robot no ha pasado (p. ej., una puerta cerrada: no da
+    ningún aviso). Solo si el robot informa de la habitación en la que está; no cuenta si lo mandó a la
+    base el usuario ni si vuelve con poca batería, que puede ser para recargar y seguir."""
+    if BACKEND_NAME != "new" or ss.get("zone") or not ss["rooms"]:
+        return []
+    if getattr(ctx.robot, "home_ts", 0.0) >= ss["start"]:
+        return []
+    bat = ctx.robot.state.battery
+    if bat is not None and bat < RECHARGE_PCT:
+        return []
+    return [r for r in ss.get("expected") or [] if r not in ss["rooms"]]
 
 
 def _finish_session(ss):
@@ -555,6 +585,9 @@ def _finish_session(ss):
              "map_id": mid, "map_name": map_name}
     if ss.get("zone"):
         entry["zone"] = True
+    skipped = _skipped_rooms(ss)
+    if skipped:
+        entry["skipped"] = [names.get(r) or f"Hab {r}" for r in skipped]
     # si un informe de la nube ya había registrado esta limpieza (entrada más pobre, sin
     # habitaciones), lo quitamos: esta entrada local es más completa y la sustituye.
     dupes = [e for e in ctx.history.entries if e.get("kind") == "clean"
@@ -1375,7 +1408,7 @@ async def lifespan(app: FastAPI):
         c.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.40.0", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.41.0", lifespan=lifespan)
 
 if MULTI:
     from backend.robot_path import RobotPath
@@ -1483,6 +1516,25 @@ def _on_mqtt_connectivity_change(connected: bool):
             "message": t(lang, "Clean Assistant ha perdido la conexión con el broker MQTT. "
                                 "Las entidades del robot pueden quedar sin actualizar hasta "
                                 "que se restablezca.")})
+
+
+def _notify_skipped(entry: dict):
+    """Aviso en Home Assistant si una limpieza programada se ha dejado habitaciones; la siguiente que las
+    haga todas lo retira. En otro hilo: se llama desde el del robot y la petición puede tardar."""
+    if not os.environ.get("SUPERVISOR_TOKEN"):
+        return                                   # Docker: queda en la pestaña Actividad
+    lang = ctx.ui_prefs.get("lang", "es")
+    nid = "clean_assistant_skipped" + (f"_{ctx.id}" if ctx.id else "")
+    if entry.get("skipped"):
+        what, payload = "create", {
+            "notification_id": nid,
+            "title": t(lang, "Clean Assistant: habitaciones sin limpiar"),
+            "message": t(lang, "«{name}» ha terminado sin limpiar: {rooms}. ¿Había alguna puerta cerrada?")
+            .replace("{name}", entry.get("sched") or "").replace("{rooms}", ", ".join(entry["skipped"]))}
+    else:
+        what, payload = "dismiss", {"notification_id": nid}
+    threading.Thread(target=_supervisor_post, daemon=True,
+                     args=("/core/api/services/persistent_notification/" + what, payload)).start()
 
 
 def _host_lan_ip() -> str | None:

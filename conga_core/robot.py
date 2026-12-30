@@ -48,6 +48,7 @@ class RealRobot:
         self.clean_prefs = lambda: {}  # ajustes elegidos en la web o HA: {mode,fan,water…} (lo enlaza app.py)
         self._oneoff = None            # horario inmediato pendiente de borrar {orderid, ts, started}
         self._prefs = {}               # últimos set_preference enviados {ctrltype: valor}
+        self.home_ts = 0.0             # última vez que se le mandó volver a la base
         self.on_update = None          # callback opcional (estado -> push)
         self.on_map = None             # callback opcional (mapa -> push)
         self.on_pose = None            # callback opcional (solo pose -> push ligero)
@@ -76,6 +77,8 @@ class RealRobot:
     def command(self, control: dict) -> dict:
         """Envía un objeto `control` al robot (envuelto en to_bind)."""
         self._note_planned(control)
+        if control == cmd.home():
+            self.home_ts = time.time()           # la limpieza la corta el usuario (ver app._skipped_rooms)
         if control == cmd.pause():
             self._pause_ts = time.time()         # ver _apply_report: pausa que acaba «volviendo»
             if self.state.work_mode == 30:       # limpiando una zona: la pausa es la de ese modo

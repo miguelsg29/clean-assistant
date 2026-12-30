@@ -147,6 +147,8 @@ para desarrollar la interfaz sin un Conga.
 ### 📊 Historial de limpiezas
 - Pestaña **Actividad**: cada limpieza (tipo manual/programada, habitaciones, m²,
   duración, día y hora) y los avisos/errores del robot.
+- Si una **limpieza programada se deja habitaciones** (una puerta cerrada, por ejemplo), lo dice ahí y con una
+  notificación de Home Assistant. Solo en los modelos que informan de la habitación en la que están.
 - Se nutre también de los **informes que el robot sube** (ingeridos sin nube).
 
 ### 🔐 Independencia de la nube y copia de seguridad

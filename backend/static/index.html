@@ -901,6 +901,7 @@
   "Aviso":{en:"Warning",pt:"Aviso",fr:"Avertissement",pl:"Ostrzeżenie",de:"Hinweis",it:"Avviso",nl:"Waarschuwing",ca:"Avís"},
   "Error (código {code})":{en:"Error (code {code})",pt:"Erro (código {code})",fr:"Erreur (code {code})",pl:"Błąd (kod {code})",de:"Fehler (Code {code})",it:"Errore (codice {code})",nl:"Fout (code {code})",ca:"Error (codi {code})"},
   "Aviso (código {code})":{en:"Warning (code {code})",pt:"Aviso (código {code})",fr:"Avertissement (code {code})",pl:"Ostrzeżenie (kod {code})",de:"Hinweis (Code {code})",it:"Avviso (codice {code})",nl:"Waarschuwing (code {code})",ca:"Avís (codi {code})"},
+  "Sin limpiar: {rooms}":{en:"Not cleaned: {rooms}",pt:"Por limpar: {rooms}",fr:"Non nettoyé : {rooms}",pl:"Nieposprzątane: {rooms}",de:"Nicht gereinigt: {rooms}",it:"Non pulite: {rooms}",nl:"Niet schoongemaakt: {rooms}",ca:"Sense netejar: {rooms}"},
   "Programada":{en:"Scheduled",pt:"Programada",fr:"Programmé",pl:"Zaplanowane",de:"Geplant",it:"Programmata",nl:"Gepland",ca:"Programada"},
   "Manual":{en:"Manual",pt:"Manual",fr:"Manuel",pl:"Ręczne",de:"Manuell",it:"Manuale",nl:"Handmatig",ca:"Manual"},
   "Toda la casa":{en:"Whole house",pt:"Toda a casa",fr:"Toute la maison",pl:"Cały dom",de:"Ganzes Haus",it:"Tutta la casa",nl:"Hele huis",ca:"Tota la casa"},
@@ -2685,6 +2686,7 @@
       var rooms=h.zone?t('Zona del mapa'):(h.rooms&&h.rooms.length)?h.rooms.join(', '):t('Toda la casa');
       d.innerHTML='<div class="htop">'+badge+'<span class="hwhen">'+esc(t(h.day))+' '+esc(h.date)+' · '+esc(h.time_hm)+'</span></div>'+
         '<div class="hmid">'+esc(rooms)+'</div>'+
+        (h.skipped&&h.skipped.length?'<div class="hbot">⚠ '+esc(t('Sin limpiar: {rooms}',{rooms:h.skipped.join(', ')}))+'</div>':'')+
         '<div class="hbot">'+(h.area?esc(h.area)+' m²':'—')+' · '+(h.duration?esc(h.duration)+' min':'—')+(h.map_name?(' · '+esc(h.map_name)):'')+'</div>';
       el.appendChild(d);
     });

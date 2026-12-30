@@ -554,6 +554,21 @@ STR: dict[str, dict[str, str]] = {
 
     # — aviso de conexión MQTT perdida (persistent_notification en HA; ver
     # MqttBridge.ha_notify_provider / app.py) —
+    # — limpieza programada que se deja habitaciones (persistent_notification; app.py:_notify_skipped) —
+    "Clean Assistant: habitaciones sin limpiar": {
+        "en": "Clean Assistant: rooms not cleaned", "pt": "Clean Assistant: divisões por limpar",
+        "fr": "Clean Assistant : pièces non nettoyées", "pl": "Clean Assistant: nieposprzątane pomieszczenia",
+        "de": "Clean Assistant: nicht gereinigte Räume", "it": "Clean Assistant: stanze non pulite",
+        "nl": "Clean Assistant: kamers niet schoongemaakt", "ca": "Clean Assistant: habitacions sense netejar"},
+    "«{name}» ha terminado sin limpiar: {rooms}. ¿Había alguna puerta cerrada?": {
+        "en": "\"{name}\" finished without cleaning: {rooms}. Was a door closed?",
+        "pt": "«{name}» terminou sem limpar: {rooms}. Havia alguma porta fechada?",
+        "fr": "« {name} » s'est terminé sans nettoyer : {rooms}. Une porte était-elle fermée ?",
+        "pl": "„{name}” zakończono bez sprzątania: {rooms}. Czy jakieś drzwi były zamknięte?",
+        "de": "„{name}“ wurde beendet, ohne zu reinigen: {rooms}. War eine Tür geschlossen?",
+        "it": "«{name}» è terminata senza pulire: {rooms}. C'era una porta chiusa?",
+        "nl": "“{name}” is klaar zonder schoon te maken: {rooms}. Was er een deur dicht?",
+        "ca": "«{name}» ha acabat sense netejar: {rooms}. Hi havia alguna porta tancada?"},
     "Clean Assistant: conexión MQTT perdida": {
         "en": "Clean Assistant: MQTT connection lost",
         "pt": "Clean Assistant: ligação MQTT perdida",
