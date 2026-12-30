@@ -294,7 +294,7 @@ default) so schedules fire at the right time. The certificates, maps, zones, sch
 history, identity and view are stored in `./data` (persistent). For an older Conga
 (3090 / 3490 / 4090 / 5090) set `CONGA_BACKEND=legacy` in `.env`; it uses ports `4010/4030/4050`.
 
-**Several robots (experimental, only those that use port 9090):** one installation can drive them all, with
+**Several robots (experimental, Docker only for now, robots that use port 9090):** one installation can drive them all, with
 every robot's DNS pointing to the same IP. The first one stays as it is, but it must already be set up (with its
 DID and serial number). To add another:
 

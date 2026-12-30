@@ -298,7 +298,7 @@ defecto) para que los horarios salten a su hora. Los certificados, mapas, zonas,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
 (3090 / 3490 / 4090 / 5090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
 
-**Varios robots (experimental, solo los que usan el puerto 9090):** una instalación puede manejarlos todos,
+**Varios robots (experimental, de momento solo con Docker, robots que usan el puerto 9090):** una instalación puede manejarlos todos,
 con el DNS de todos apuntando a la misma IP. El de siempre no cambia, pero tiene que estar ya configurado (con
 su DID y su número de serie). Para añadir otro:
 

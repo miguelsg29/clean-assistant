@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.0
+- **Varios robots en una sola instalación (experimental, de momento solo con Docker).** Para los que usan el puerto
+  9090: cada uno con su mapa, historial, horarios y entidades en Home Assistant, y un selector arriba para pasar de uno
+  a otro. El README explica cómo añadirlos. En el add-on de Home Assistant todavía no se puede. Gracias a
+  @jguillen-lab (#48, #64, #65).
+- **Con un solo robot no cambia nada:** mismos datos, mismas entidades y misma dirección.
+
 ## 0.39.12
 - **Tras reiniciar, Home Assistant conserva los m² y el tiempo de la última limpieza**, en vez de mostrar 0. Gracias a
   @NotasAnte (#68).
