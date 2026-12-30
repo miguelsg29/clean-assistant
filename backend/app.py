@@ -298,6 +298,9 @@ def _load_prefs():
     ctx.ui_prefs["resend_before_clean"] = bool(p.get("resend_before_clean", False))
     ctx.ui_prefs["due_days"] = clamp_days(p.get("due_days"))
     ctx.ui_prefs["lang"] = p.get("lang") if p.get("lang") in VALID_LANGS else "es"
+    ctx.ui_prefs["name"] = str(p.get("name") or "")
+    if isinstance(p.get("voice_type"), int):
+        ctx.robot.state.voice_type = p["voice_type"]
     cp = p.get("clean_prefs")
     if isinstance(cp, dict):
         for k in _CLEAN_PREF_KEYS:
@@ -315,6 +318,8 @@ def _save_prefs():
         "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
         "due_days": ctx.ui_prefs["due_days"],
         "lang": ctx.ui_prefs["lang"],
+        "name": ctx.ui_prefs["name"],
+        "voice_type": ctx.robot.state.voice_type,
         "clean_prefs": {k: ctx.mqtt.prefs.get(k) for k in _CLEAN_PREF_KEYS}})
 
 
@@ -855,6 +860,10 @@ async def _start_points(control: dict) -> dict:
         return {"unsupported": True, "error": "el robot no ha arrancado los puntos"}
 
 
+WORKMODE_MANUAL = 2      # moviéndolo con el mando manual, o parado después de moverlo
+MAX_QUIET = 5            # franjas de «No molestar»
+
+
 # ------- acción de la interfaz -> objeto `control` del robot -------
 def build(action: str, p: dict):
     if action == "start":        return cmd.start()
@@ -879,7 +888,14 @@ def build(action: str, p: dict):
     if action == "dust_freq":    return cmd.dust_freq(p["value"])
     if action == "voice":        return cmd.set_voice(p["on"], p["volume"])
     if action == "ota":          return cmd.set_upgrade(p["value"])
-    if action == "quiet":        return cmd.set_quiet(p["is_open"], p["begin"], p["end"])
+    if action == "voice_type":
+        if LEGACY or not 0 <= int(p["value"]) <= 20:
+            raise ValueError("voz no válida")
+        return cmd.voice_type(p["value"])
+    if action == "quiet":
+        extra = p.get("extra")               # sin él (HA, automatizaciones), las demás franjas se conservan
+        return cmd.set_quiet(p["is_open"], p["begin"], p["end"],
+                             (ctx.robot.state.quiet_list or [])[1:] if extra is None else extra[:MAX_QUIET - 1])
     # mapa nuevo pendiente (noticeSaveMap): guardar como mapa aparte o descartar. Ambas gen. (#17)
     if action == "pending_map":
         ctx.robot.state.pending_map = False
@@ -894,7 +910,7 @@ def build(action: str, p: dict):
     raise ValueError(f"acción desconocida: {action}")
 
 
-def _optimistic_state(action: str, p: dict):
+def _optimistic_state(action: str, p: dict, control: dict | None = None):
     """Refleja en el estado local los ajustes que el robot NO reenvía en report_data,
     para que la interfaz no revierta el control al valor anterior (voz/OTA/no molestar)."""
     s = ctx.robot.state
@@ -915,6 +931,37 @@ def _optimistic_state(action: str, p: dict):
     elif action == "quiet":
         s.quiet = {"is_open": 1 if p.get("is_open") else 0,
                    "begin_time": int(p.get("begin", 1320)), "end_time": int(p.get("end", 420))}
+        if control and not LEGACY:
+            s.quiet_list = [{k: q[k] for k in ("is_open", "begin_time", "end_time")} for q in control["quiet_list"]]
+    elif action == "voice_type":
+        s.voice_type = int(p["value"])
+        _save_prefs()
+
+
+CALIB_S = 12
+
+
+async def _calibrate() -> dict:
+    """Calibra el robot y espera a que diga que ha terminado (segunda respuesta, ver cmd.calibrate)."""
+    r = ctx.robot
+    if LEGACY:
+        return {"ok": False, "error": "este robot no admite la calibración"}
+    if not r.state.online:
+        return {"ok": False, "error": "el robot no está conectado"}
+    if r.state.charging or r.state.state == "docked":
+        return {"ok": False, "error": "saca el robot de la base"}
+    if r.state.state != "idle" and r.state.work_mode != WORKMODE_MANUAL:
+        return {"ok": False, "error": "el robot está ocupado"}
+    r.calib_acks = []
+    r.command(cmd.calibrate())
+    for _ in range(CALIB_S * 5):
+        await asyncio.sleep(0.2)
+        bad = [x for x in r.calib_acks if x not in (0, "0") and x is not True]      # ojo: 1 == True
+        if bad:
+            return {"ok": False, "error": "el robot ha rechazado la calibración"}
+        if len(r.calib_acks) >= 2:
+            return {"ok": True}
+    return {"ok": False, "error": "el robot no ha confirmado la calibración"}
 
 
 async def broadcast():
@@ -1111,6 +1158,7 @@ async def _step(name: str, fn):
 def _sensor_step():
     if ctx.sensor_care.update(ctx.robot.state):      # horas de trabajo para el aviso de sensores
         ctx.mqtt.publish_sensors()
+    ctx.mqtt.publish_bag()                           # solo publica si ha cambiado (p. ej. un día más)
 
 
 async def _loop():
@@ -1408,7 +1456,7 @@ async def lifespan(app: FastAPI):
         c.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.41.1", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.42.0", lifespan=lifespan)
 
 if MULTI:
     from backend.robot_path import RobotPath
@@ -1435,7 +1483,7 @@ def get_info():
         _, model = ctx.mqtt._model_names()
     except Exception:
         model = "Conga"
-    return {"version": app.version, "model": model,
+    return {"version": app.version, "model": model, "name": ctx.ui_prefs["name"],
             "mode": getattr(ctx.robot, "link", "local"),
             "backend": BACKEND_NAME,   # la interfaz oculta lo que no aplica
             "map_image_live": ctx.mqtt.map_image_live,
@@ -1450,7 +1498,7 @@ if len(contexts) > 1:
     @app.get("/api/robots")
     def get_robots():
         """Los robots de esta instalación, para elegir cuál se maneja: /robots/<id>/ (el principal, sin id)."""
-        names = [c.name or c.mqtt._model_names()[1] for c in contexts]
+        names = [c.ui_prefs["name"] or c.name or c.mqtt._model_names()[1] for c in contexts]
         if len(set(names)) < len(names):               # si dos se llaman igual, numerados
             names = [f"{n} ({i})" for i, n in enumerate(names, 1)]
         return {"robots": [{"id": c.id, "name": n} for c, n in zip(contexts, names)]}
@@ -1621,6 +1669,8 @@ async def post_command(payload: dict):
             return {"ok": False, "error": "no hay habitaciones pendientes", "none_due": True}
         action = "clean_rooms"
         payload = {"action": action, "rooms": rooms, "twice": bool(ctx.mqtt.prefs.get("twice"))}
+    if action == "calibrate":
+        return await _calibrate()
     try:
         control = build(action, payload)
     except (KeyError, ValueError, TypeError) as e:
@@ -1649,7 +1699,7 @@ async def post_command(payload: dict):
         _request_map(3.0)                    # ya no es temporal: volver a leerlo, con sus habitaciones
     if action == "reset_map" and not (isinstance(result, dict) and result.get("ok") is False):
         ctx.house_maps.note_saved(0)         # el robot se queda sin mapa: no hay habitaciones que conservar
-    _optimistic_state(action, payload)
+    _optimistic_state(action, payload, control)
     ctx.mqtt.note_web_command(action, payload)
     await broadcast()
     return {"ok": True, "sent": control, "result": result}
@@ -1720,6 +1770,39 @@ def reset_sensors():
     ctx.sensor_care.reset()
     ctx.mqtt.publish_sensors()
     return {"ok": True, **ctx.sensor_care.summary()}
+
+
+@app.get("/api/bag")
+def get_bag():
+    """Recordatorio de cambiar la bolsa de la base: días desde el último cambio y plazo (0 = sin aviso)."""
+    return ctx.bag_care.summary()
+
+
+@app.post("/api/bag/reset")
+def reset_bag():
+    ctx.bag_care.reset()
+    ctx.mqtt.publish_bag()
+    return {"ok": True, **ctx.bag_care.summary()}
+
+
+@app.post("/api/bag/days")
+def set_bag_days(payload: dict):
+    try:
+        ctx.bag_care.set_days(payload.get("value"))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "plazo no válido"}
+    ctx.mqtt.announce_bag()
+    return {"ok": True, **ctx.bag_care.summary()}
+
+
+@app.post("/api/prefs/name")
+def set_name(payload: dict):
+    """Nombre del robot en Clean Assistant y en Home Assistant (vacío = el de su modelo)."""
+    ctx.ui_prefs["name"] = " ".join(str(payload.get("value") or "").split())[:40]
+    _save_prefs()
+    if ctx.mqtt.client:
+        ctx.mqtt.publish_discovery()
+    return {"ok": True, "name": ctx.ui_prefs["name"]}
 
 
 @app.post("/api/prefs/map_image_live")
@@ -2647,6 +2730,9 @@ def _init_robot(c: RobotContext):
     c.mqtt.battery_provider = c.battery_health.summary
     c.mqtt.sensors_provider = c.sensor_care.summary
     c.mqtt.sensors_reset = c.sensor_care.reset
+    c.mqtt.bag_provider = c.bag_care.summary
+    c.mqtt.bag_reset = c.bag_care.reset
+    c.mqtt.name_provider = lambda: c.ui_prefs["name"]
     c.mqtt.lang_provider = lambda: c.ui_prefs["lang"]           # idioma de las entidades/opciones en HA
     # restaura fan/water/mop/mode/twice/turbo guardados (si no hay nada guardado, se quedan los
     # DEFAULT_* / "Auto" de siempre)

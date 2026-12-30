@@ -970,6 +970,8 @@ class RealRobot:
         if not ctrl or res is None:
             return
         self.__dict__.setdefault("acks", {})[ctrl] = (time.time(), res)
+        if ctrl == "device_ctrl" and data.get("ctrltype") == 1:
+            self.__dict__.setdefault("calib_acks", []).append(res)
         if res not in (0, "0", True):
             self.log(f"  [robot] AVISO: respondió result={res} a {ctrl}")
 
@@ -979,11 +981,11 @@ class RealRobot:
         self._note_ack(data)
         changed = False
         if ctrl == "get_quiet":
-            q = (data.get("quiet_list") or [{}])[0]
-            if q:
-                self.state.quiet = {"is_open": q.get("is_open", 0),
-                                    "begin_time": q.get("begin_time", 1320),
-                                    "end_time": q.get("end_time", 420)}
+            wins = [{"is_open": q.get("is_open", 0), "begin_time": q.get("begin_time", 1320),
+                     "end_time": q.get("end_time", 420)} for q in data.get("quiet_list") or [] if q]
+            if wins or data.get("quiet_list") == []:        # vacía: se han borrado todas en la app
+                self.state.quiet = dict(wins[0]) if wins else {"is_open": 0, "begin_time": 1320, "end_time": 420}
+                self.state.quiet_list = wins
                 changed = True
         elif ctrl == "get_consumables":
             self.state.consumables = {k: data.get(k) for k in

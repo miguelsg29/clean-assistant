@@ -110,7 +110,9 @@ class RobotState:
                                       # de la succión (escala del robot, 0-3)
     reported_water: int | None = None # campo 12 (waterLevel) del status, si lo trae
     # ajustes reflejados (lo que sabemos del robot)
-    quiet: dict | None = None       # {is_open, begin_time, end_time}
+    quiet: dict | None = None       # {is_open, begin_time, end_time}: la primera franja
+    quiet_list: list | None = None  # todas las franjas (la app oficial permite varias)
+    voice_type: int | None = None   # voz/idioma elegido (setVoiceType)
     voice: dict | None = None       # {voiceMode, volume}
     consumables: dict | None = None
     auto_upgrade: int | None = None

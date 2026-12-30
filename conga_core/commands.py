@@ -127,6 +127,12 @@ def clean_rooms(room_ids, twice: bool = False):
             "roomsID": list(room_ids), "clean_type": 1 if twice else 0}
 
 
+def calibrate():
+    """Calibración de la app oficial (captura con un 8090, dic 2026): fuera de la base, en un suelo
+    plano y sin moverlo. Contesta dos veces: al recibirla y, unos 3 s después, al terminar."""
+    return {"result": 0, "control": "device_ctrl", "ctrltype": 1, "operation": 1}
+
+
 def locate():
     return {"result": 0, "control": "device_ctrl", "ctrltype": 3, "operation": 1}
 
@@ -184,10 +190,14 @@ def set_time(epoch: int | None = None, tz_offset_sec: int | None = None):
     return {"control": "set_time", "timezone": int(tz_offset_sec), "time": int(epoch)}
 
 
-def set_quiet(is_open: bool, begin_min: int, end_min: int):
-    return {"control": "set_quiet", "quiet_count": 1,
-            "quiet_list": [{"quietID": 0, "is_open": 1 if is_open else 0,
-                            "begin_time": int(begin_min), "end_time": int(end_min)}]}
+def set_quiet(is_open: bool, begin_min: int, end_min: int, extra=None):
+    """No molestar. `extra`: las demás franjas ({is_open, begin_time, end_time}); se manda siempre la
+    lista entera, así que sin ellas el robot se quedaría solo con la primera."""
+    wins = [{"is_open": is_open, "begin_time": begin_min, "end_time": end_min}, *(extra or [])]
+    return {"control": "set_quiet", "quiet_count": len(wins),
+            "quiet_list": [{"quietID": i, "is_open": 1 if w.get("is_open") else 0,
+                            "begin_time": int(w["begin_time"]), "end_time": int(w["end_time"])}
+                           for i, w in enumerate(wins)]}
 
 
 # ---------------- consultas de estado ----------------

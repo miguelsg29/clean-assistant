@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.42.0
+Lo que tenía la app oficial y aún faltaba en Clean Assistant, todo en **Ajustes**:
+- **Calibrar el robot.** Hay que sacarlo de la base y dejarlo en un suelo plano; al acabar, apágalo y enciéndelo.
+- **Varias franjas de «No molestar».** Antes solo se veía una, y al cambiarla desde Clean Assistant o Home Assistant se
+  borraban las demás creadas en la app.
+- **Idioma de la voz.** El robot no dice qué idioma es cada número: hay que probarlos.
+- **Nombre del robot**, para Clean Assistant y Home Assistant.
+- **Recordatorio de cambiar la bolsa de la base**, cada los días que elijas. Está desactivado hasta que pongas un plazo;
+  al activarlo aparece también en Home Assistant.
+
+Además, al mover el robot con el mando pone «Control manual» en vez de «Limpiando».
+
+Calibrar, las franjas y el idioma de la voz son para los Conga del puerto 9090.
+
 ## 0.41.1
 - **Cloud + Local: abrir «Mapas» en la app oficial ya no mezcla los mapas.** Clean Assistant tomaba la vista previa de
   otro mapa por el actual y añadía sus zonas prohibidas al activo. Si tienes varios mapas y usas ese modo, revisa que

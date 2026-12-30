@@ -589,16 +589,23 @@
         <div class="field notuya" style="margin-top:4px"><label>Intervalo del mapa en vivo</label><div class="slider"><input type="range" min="5" max="30" step="1" value="30" id="mapLiveInterval" aria-label="Intervalo del mapa en vivo"/><span class="v" id="mapLiveIntervalV">30 s</span></div><p class="hint" style="opacity:.65;font-size:11.5px;margin:4px 0 0">Como mucho cada cuántos segundos se actualiza la imagen mientras limpia</p></div>
         <div class="btnrow onlylegacy"><button class="btn ghost" id="resetMapBtn" style="color:var(--critical)">Reiniciar mapa</button></div>
 
-        <div class="phead norobeye">Robot</div>
+        <div class="phead">Robot</div>
+        <div class="field"><label for="robotName">Nombre del robot</label><input type="text" id="robotName" class="tinput" maxlength="40" autocomplete="off" data-no-i18n/>
+          <p class="hint" style="opacity:.65;font-size:11.5px;margin:4px 0 0">Así se llamará aquí y en Home Assistant. Vacío: el nombre del modelo.</p></div>
         <div class="row norobeye"><div class="rt"><div class="t">No molestar</div><div class="d" id="quietDesc">—</div></div><button class="toggle" id="quietTog"></button></div>
         <div class="field norobeye notuya" style="margin-top:2px"><label>Franja de silencio (inicio – fin)</label>
           <div class="slider"><input type="time" id="quietBegin" class="tinput" value="22:00"/><span style="opacity:.55">–</span><input type="time" id="quietEnd" class="tinput" value="07:00"/></div></div>
+        <div class="nolegacy norobeye notuya"><div id="quietMore"></div>
+          <div class="btnrow" style="margin:6px 0 10px"><button class="btn ghost" id="quietAdd">Añadir otra franja</button></div></div>
         <div class="row norobeye"><div class="rt"><div class="t">Sonido</div></div><button class="toggle" id="voiceTog"></button></div>
         <div class="field norobeye" style="margin-top:4px"><label>Volumen</label><div class="slider"><input type="range" min="0" max="10" value="7" id="vol" aria-label="Volumen"/><span class="v" id="volv">7</span></div></div>
+        <div class="field nolegacy norobeye notuya"><label for="voiceType">Idioma de la voz</label><select id="voiceType" class="tinput" data-no-i18n></select>
+          <p class="hint" style="opacity:.65;font-size:11.5px;margin:4px 0 0">El robot no dice qué idioma es cada número. Con la app oficial en español es la 3.</p></div>
         <div class="row norobeye"><div class="rt"><div class="t">Turbo en alfombras</div><div class="d">Sube potencia al detectar alfombra</div></div><button class="toggle" id="carpetTog" aria-pressed="true"></button></div>
         <div class="row onlylegacy"><div class="rt"><div class="t">Mapa persistente</div><div class="d">El robot guarda el mapa y lo reutiliza en cada limpieza</div></div><button class="toggle" id="persistTog"></button></div>
         <div class="row norobeye notuya"><div class="rt"><div class="t">Actualizaciones automáticas</div><div class="d">Recomendado desactivar en local</div></div><button class="toggle" id="otaTog"></button></div>
         <div class="row notuya"><div class="rt"><div class="t">Reenviar zonas y ajustes antes de limpiar</div><div class="d">Si el robot arranca "en frío" y a veces ignora zonas prohibidas o la potencia/agua/mopa guardadas, activa esto para reenviárselas justo antes de cada limpieza. Sustituye las zonas del robot por las de Clean Assistant (las creadas en la app oficial se perderían)</div></div><button class="toggle" id="resendCleanTog"></button></div>
+        <div class="btnrow nolegacy norobeye notuya" style="margin-top:6px"><button class="btn ghost" id="calibBtn">Calibrar</button></div>
         <div class="phead norobeye">Base</div>
         <div class="field norobeye notuya"><label>Tipo de base</label><div class="seg" data-cmd="base_type"><button data-v="Base de carga">Base de carga</button><button data-v="Colector automático" aria-pressed="true">Colector automático</button></div></div>
         <div class="field norobeye notuya"><label>Frecuencia de vaciado</label>
@@ -611,6 +618,7 @@
             <option value="120">Cada 2 horas</option>
           </select></div>
         <div class="btnrow norobeye" style="margin-top:6px"><button class="btn ghost" id="dustBtn">Vaciar base ahora</button></div>
+        <div class="field norobeye notuya" id="bagField" style="margin-top:10px"><label for="bagDays">Recordar cambiar la bolsa</label><select id="bagDays" class="tinput" data-no-i18n></select></div>
         <div class="phead">Consumibles</div>
         <p class="hint onlyrobeye" style="opacity:.65;font-size:11.5px;margin:0 0 6px">Clean Assistant cuenta las horas de limpieza desde que cambiaste cada pieza. Pulsa ↺ al cambiarla.</p>
         <div id="consList"></div>
@@ -1015,6 +1023,31 @@
   "Crear y mapear":{en:"Create and map",pt:"Criar e mapear",fr:"Créer et cartographier",pl:"Utwórz i mapuj",de:"Erstellen und kartieren",it:"Crea e mappa",nl:"Maken en in kaart brengen",ca:"Crear i mapar"},
   "Robot":{en:"Robot",pt:"Robô",fr:"Robot",pl:"Robot",de:"Roboter",it:"Robot",nl:"Robot",ca:"Robot"},
   "No molestar":{en:"Do not disturb",pt:"Não incomodar",fr:"Ne pas déranger",pl:"Nie przeszkadzać",de:"Nicht stören",it:"Non disturbare",nl:"Niet storen",ca:"No molestar"},
+  "Nombre del robot":{en:"Robot name",pt:"Nome do robô",fr:"Nom du robot",pl:"Nazwa robota",de:"Name des Roboters",it:"Nome del robot",nl:"Naam van de robot",ca:"Nom del robot"},
+  "Así se llamará aquí y en Home Assistant. Vacío: el nombre del modelo.":{en:"Used here and in Home Assistant. Leave empty for the model name.",pt:"É o nome usado aqui e no Home Assistant. Vazio: o nome do modelo.",fr:"Utilisé ici et dans Home Assistant. Vide : le nom du modèle.",pl:"Używana tutaj i w Home Assistant. Puste: nazwa modelu.",de:"Wird hier und in Home Assistant verwendet. Leer: der Modellname.",it:"Usato qui e in Home Assistant. Vuoto: il nome del modello.",nl:"Wordt hier en in Home Assistant gebruikt. Leeg: de modelnaam.",ca:"Es farà servir aquí i a Home Assistant. Buit: el nom del model."},
+  "Añadir otra franja":{en:"Add another window",pt:"Adicionar outra faixa",fr:"Ajouter une autre plage",pl:"Dodaj kolejne okno",de:"Weitere Ruhezeit hinzufügen",it:"Aggiungi un’altra fascia",nl:"Nog een venster toevoegen",ca:"Afegir una altra franja"},
+  "Franja {n}":{en:"Window {n}",pt:"Faixa {n}",fr:"Plage {n}",pl:"Okno {n}",de:"Ruhezeit {n}",it:"Fascia {n}",nl:"Venster {n}",ca:"Franja {n}"},
+  "Idioma de la voz":{en:"Voice language",pt:"Idioma da voz",fr:"Langue de la voix",pl:"Język głosu",de:"Sprache der Stimme",it:"Lingua della voce",nl:"Taal van de stem",ca:"Idioma de la veu"},
+  "Sin cambiar":{en:"Unchanged",pt:"Sem alterar",fr:"Inchangée",pl:"Bez zmian",de:"Unverändert",it:"Invariata",nl:"Ongewijzigd",ca:"Sense canviar"},
+  "Voz {n}":{en:"Voice {n}",pt:"Voz {n}",fr:"Voix {n}",pl:"Głos {n}",de:"Stimme {n}",it:"Voce {n}",nl:"Stem {n}",ca:"Veu {n}"},
+  "El robot no dice qué idioma es cada número. Con la app oficial en español es la 3.":{en:"The robot does not say which language each number is. With the official app in Spanish it is number 3.",pt:"O robô não indica o idioma de cada número. Com a app oficial em espanhol é a 3.",fr:"Le robot n’indique pas la langue de chaque numéro. Avec l’app officielle en espagnol, c’est la 3.",pl:"Robot nie podaje, jaki język ma każdy numer. Z oficjalną aplikacją po hiszpańsku jest to 3.",de:"Der Roboter gibt nicht an, welche Sprache zu welcher Nummer gehört. Mit der offiziellen App auf Spanisch ist es die 3.",it:"Il robot non indica la lingua di ciascun numero. Con l’app ufficiale in spagnolo è la 3.",nl:"De robot zegt niet welke taal bij welk nummer hoort. Met de officiële app in het Spaans is het 3.",ca:"El robot no diu quin idioma és cada número. Amb l’app oficial en espanyol és la 3."},
+  "Calibrar":{en:"Calibrate",pt:"Calibrar",fr:"Calibrer",pl:"Kalibruj",de:"Kalibrieren",it:"Calibra",nl:"Kalibreren",ca:"Calibrar"},
+  "Calibrando…":{en:"Calibrating…",pt:"A calibrar…",fr:"Calibrage…",pl:"Kalibracja…",de:"Wird kalibriert…",it:"Calibrazione…",nl:"Bezig met kalibreren…",ca:"Calibrant…"},
+  "Calibración":{en:"Calibration",pt:"Calibração",fr:"Calibrage",pl:"Kalibracja",de:"Kalibrierung",it:"Calibrazione",nl:"Kalibratie",ca:"Calibratge"},
+  "Pon el robot fuera de la base, en un suelo plano y estable, y no lo muevas mientras se calibra.":{en:"Place the robot off its base, on a flat and stable floor, and do not move it while it calibrates.",pt:"Coloque o robô fora da base, num chão plano e estável, e não o mova durante a calibração.",fr:"Placez le robot hors de sa base, sur un sol plat et stable, et ne le bougez pas pendant le calibrage.",pl:"Postaw robota poza bazą, na płaskiej i stabilnej podłodze, i nie ruszaj go podczas kalibracji.",de:"Stelle den Roboter außerhalb der Station auf einen ebenen, stabilen Boden und bewege ihn während der Kalibrierung nicht.",it:"Metti il robot fuori dalla base, su un pavimento piano e stabile, e non muoverlo durante la calibrazione.",nl:"Zet de robot van het station af op een vlakke, stabiele vloer en verplaats hem niet tijdens het kalibreren.",ca:"Posa el robot fora de la base, en un terra pla i estable, i no el moguis mentre es calibra."},
+  "Calibrado. Ahora apaga el robot y vuelve a encenderlo.":{en:"Calibrated. Now turn the robot off and on again.",pt:"Calibrado. Agora desligue o robô e volte a ligá-lo.",fr:"Calibré. Éteignez maintenant le robot puis rallumez-le.",pl:"Skalibrowano. Teraz wyłącz robota i włącz go ponownie.",de:"Kalibriert. Schalte den Roboter jetzt aus und wieder ein.",it:"Calibrato. Ora spegni il robot e riaccendilo.",nl:"Gekalibreerd. Zet de robot nu uit en weer aan.",ca:"Calibrat. Ara apaga el robot i torna’l a encendre."},
+  "No se ha podido calibrar":{en:"Could not calibrate",pt:"Não foi possível calibrar",fr:"Calibrage impossible",pl:"Nie udało się skalibrować",de:"Kalibrierung nicht möglich",it:"Impossibile calibrare",nl:"Kalibreren is niet gelukt",ca:"No s’ha pogut calibrar"},
+  "saca el robot de la base":{en:"take the robot off its base",pt:"retire o robô da base",fr:"sortez le robot de sa base",pl:"zdejmij robota z bazy",de:"nimm den Roboter von der Station",it:"togli il robot dalla base",nl:"haal de robot van het station",ca:"treu el robot de la base"},
+  "el robot no está conectado":{en:"the robot is not connected",pt:"o robô não está ligado",fr:"le robot n’est pas connecté",pl:"robot nie jest połączony",de:"der Roboter ist nicht verbunden",it:"il robot non è connesso",nl:"de robot is niet verbonden",ca:"el robot no està connectat"},
+  "el robot no ha confirmado la calibración":{en:"the robot did not confirm the calibration",pt:"o robô não confirmou a calibração",fr:"le robot n’a pas confirmé le calibrage",pl:"robot nie potwierdził kalibracji",de:"der Roboter hat die Kalibrierung nicht bestätigt",it:"il robot non ha confermato la calibrazione",nl:"de robot heeft de kalibratie niet bevestigd",ca:"el robot no ha confirmat el calibratge"},
+  "el robot ha rechazado la calibración":{en:"the robot rejected the calibration",pt:"o robô recusou a calibração",fr:"le robot a refusé le calibrage",pl:"robot odrzucił kalibrację",de:"der Roboter hat die Kalibrierung abgelehnt",it:"il robot ha rifiutato la calibrazione",nl:"de robot heeft de kalibratie geweigerd",ca:"el robot ha rebutjat el calibratge"},
+  "Recordar cambiar la bolsa":{en:"Remind me to change the bag",pt:"Lembrar de trocar o saco",fr:"Rappel de changement du sac",pl:"Przypominaj o wymianie worka",de:"An den Beutelwechsel erinnern",it:"Ricorda di cambiare il sacchetto",nl:"Herinner aan het vervangen van de zak",ca:"Recordar canviar la bossa"},
+  "Sin aviso":{en:"No reminder",pt:"Sem aviso",fr:"Sans rappel",pl:"Bez przypomnienia",de:"Keine Erinnerung",it:"Nessun avviso",nl:"Geen herinnering",ca:"Sense avís"},
+  "Cada {n} días":{en:"Every {n} days",pt:"A cada {n} dias",fr:"Tous les {n} jours",pl:"Co {n} dni",de:"Alle {n} Tage",it:"Ogni {n} giorni",nl:"Elke {n} dagen",ca:"Cada {n} dies"},
+  "Bolsa de la base":{en:"Base bag",pt:"Saco da base",fr:"Sac de la base",pl:"Worek bazy",de:"Beutel der Station",it:"Sacchetto della base",nl:"Zak van het station",ca:"Bossa de la base"},
+  "Cambiada hace {n} días. La base no mide lo llena que está: es solo un recordatorio.":{en:"Changed {n} days ago. The base does not measure how full it is: this is only a reminder.",pt:"Trocado há {n} dias. A base não mede se está cheio: é apenas um lembrete.",fr:"Changé il y a {n} jours. La base ne mesure pas son remplissage : ce n’est qu’un rappel.",pl:"Wymieniony {n} dni temu. Baza nie mierzy zapełnienia: to tylko przypomnienie.",de:"Vor {n} Tagen gewechselt. Die Station misst den Füllstand nicht: Dies ist nur eine Erinnerung.",it:"Cambiato {n} giorni fa. La base non misura quanto è pieno: è solo un promemoria.",nl:"{n} dagen geleden vervangen. Het station meet niet hoe vol hij is: dit is alleen een herinnering.",ca:"Canviada fa {n} dies. La base no mesura com està de plena: és només un recordatori."},
+  "¿Has cambiado la bolsa? El contador vuelve a 0.":{en:"Have you changed the bag? The counter goes back to 0.",pt:"Trocou o saco? O contador volta a 0.",fr:"Avez-vous changé le sac ? Le compteur revient à 0.",pl:"Czy worek został wymieniony? Licznik wróci do 0.",de:"Hast du den Beutel gewechselt? Der Zähler geht auf 0 zurück.",it:"Hai cambiato il sacchetto? Il contatore torna a 0.",nl:"Heb je de zak vervangen? De teller gaat terug naar 0.",ca:"Has canviat la bossa? El comptador torna a 0."},
+  "Control manual":{en:"Manual control",pt:"Controlo manual",fr:"Contrôle manuel",pl:"Sterowanie ręczne",de:"Manuelle Steuerung",it:"Controllo manuale",nl:"Handmatige bediening",ca:"Control manual"},
   "Franja de silencio (inicio – fin)":{en:"Quiet window (start – end)",pt:"Faixa de silêncio (início – fim)",fr:"Plage de silence (début – fin)",pl:"Okno ciszy (początek – koniec)",de:"Ruhezeit (Beginn – Ende)",it:"Fascia di silenzio (inizio – fine)",nl:"Stiltevenster (begin – einde)",ca:"Franja de silenci (inici – fi)"},
   "Sonido":{en:"Sound",pt:"Som",fr:"Son",pl:"Dźwięk",de:"Ton",it:"Suono",nl:"Geluid",ca:"So"},
   "Volumen":{en:"Volume",pt:"Volume",fr:"Volume",pl:"Głośność",de:"Lautstärke",it:"Volume",nl:"Volume",ca:"Volum"},
@@ -1347,7 +1380,8 @@
   var POS={docked:[92,258],cleaning:[120,178],mapping:[120,178],paused:[120,178],returning:[92,258],idle:[92,258]};
   function fmtDur(min){ min=Math.round(min); if(min<60)return min+' min';
     var h=Math.floor(min/60), m=min%60; return h+'h'+(m?(' '+m+'m'):''); }
-  function stLabel(s){                       // etiqueta del estado (con caso especial de mapa nuevo)
+  function stLabel(s){                       // etiqueta del estado (con casos especiales: mando manual y mapa nuevo)
+    if(st.online!==false&&s==='cleaning'&&st.work_mode===2&&!document.body.classList.contains('legacy'))return t('Control manual');
     if(st.online===false) return t(LABEL.offline);
     if(s==='cleaning' && st.work_mode===45) return t('Primera limpieza automática');
     return t(LABEL[s]||s);
@@ -1439,6 +1473,9 @@
       if(document.activeElement!==vol){vol.value=st.voice.volume;document.getElementById('volv').textContent=st.voice.volume;}
       if(typeof paintVol==='function')paintVol();}
     if(st.auto_upgrade!=null)document.getElementById('otaTog').setAttribute('aria-pressed',!!st.auto_upgrade);
+    if(st.quiet_list)renderQuietMore(st.quiet_list.slice(1));
+    var vt=document.getElementById('voiceType'); if(vt&&document.activeElement!==vt)vt.value=(st.voice_type==null?'':String(st.voice_type));
+    document.getElementById('bagField').hidden=(st.base_type==='Base de carga');
     if(st.consumables)renderCons(st.consumables);
     // solo gen. legacy (3xxx/4xxx): mapa nuevo pendiente, mapa persistente y WiFi del robot
     document.getElementById('pendMap').hidden=!st.pending_map;
@@ -1504,7 +1541,26 @@
       });
       el.appendChild(d);
     });
-    renderSensors(el);
+    renderSensors(el); renderBag(el);
+  }
+  // ---- recordatorio de la bolsa de la base (backend/bag.py) ----
+  var bag=null;
+  (function(){ var s=document.getElementById('bagDays');
+    [0,30,45,60,90,120].forEach(function(n){ var o=document.createElement('option'); o.value=n; o.textContent=n?t('Cada {n} días',{n:n}):t('Sin aviso'); s.appendChild(o); });
+    s.addEventListener('change',function(){ bagPost('days',{value:+s.value}); });
+  })();
+  function setBag(b){ bag=b; var s=document.getElementById('bagDays'); if(document.activeElement!==s)s.value=String(b.days); renderCons(st&&st.consumables||{}); }
+  function bagPost(what,body){ fetch(BASE+'api/bag/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json();}).then(function(b){if(b.ok)setBag(b);}); }
+  function loadBag(){ fetch(BASE+'api/bag').then(function(r){return r.json();}).then(setBag).catch(function(){}); }
+  loadBag(); setInterval(loadBag,600000);
+  function renderBag(el){
+    if(!bag||!bag.days||(st&&st.base_type==='Base de carga'))return;
+    var left=Math.max(0,Math.round((bag.days-bag.age)/bag.days*100)), d=document.createElement('div'); d.className='cons';
+    d.innerHTML='<span class="cn">'+t('Bolsa de la base')+'</span><span class="track"><i class="'+(bag.due?'crit':(left<20?'warn':''))+'" style="width:'+left+'%"></i></span>'+
+      '<span class="pct '+(bag.due?'crit':'')+'">'+left+'%</span><button class="iconbtn consreset" title="'+t('Restablecer')+'" aria-label="'+t('Restablecer')+'">↺</button>';
+    d.title=t('Cambiada hace {n} días. La base no mide lo llena que está: es solo un recordatorio.',{n:bag.age});
+    d.querySelector('.consreset').addEventListener('click',async function(){ if(await uiConfirm(t('¿Has cambiado la bolsa? El contador vuelve a 0.')))bagPost('reset'); });
+    el.appendChild(d);
   }
 
   // ---- controles ----
@@ -1679,8 +1735,53 @@
   function sendQuiet(){
     var on=document.getElementById('quietTog').getAttribute('aria-pressed')==='true';
     api('quiet',{is_open:on,begin:hm2min(document.getElementById('quietBegin').value),
-                 end:hm2min(document.getElementById('quietEnd').value)});
+                 end:hm2min(document.getElementById('quietEnd').value)});      // las demás franjas se conservan
   }
+  // ---- «No molestar»: las demás franjas ----
+  var quietMore=[], quietSig='';
+  function sendQuietMore(){
+    var q=st.quiet||{is_open:0,begin_time:1320,end_time:420};
+    api('quiet',{is_open:!!q.is_open,begin:q.begin_time,end:q.end_time,extra:quietMore});
+    drawQuietMore();
+  }
+  function renderQuietMore(list){
+    var sig=JSON.stringify(list), box=document.getElementById('quietMore');
+    if(sig===quietSig||box.contains(document.activeElement))return;
+    quietMore=list.map(function(q){return Object.assign({},q);}); drawQuietMore();
+  }
+  function drawQuietMore(){
+    var box=document.getElementById('quietMore'); box.innerHTML=''; quietSig=JSON.stringify(quietMore);
+    document.getElementById('quietAdd').hidden=quietMore.length>=4;
+    quietMore.forEach(function(q,i){
+      var d=document.createElement('div'); d.className='field'; d.style.marginTop='2px';
+      d.innerHTML='<label>'+t('Franja {n}',{n:i+2})+'</label><div class="slider"><input type="time" class="tinput" value="'+hhmm(+q.begin_time)+'"/><span style="opacity:.55">–</span>'+
+        '<input type="time" class="tinput" value="'+hhmm(+q.end_time)+'"/><button class="toggle" aria-pressed="'+(q.is_open?'true':'false')+'" aria-label="'+t('Franja {n}',{n:i+2})+'"></button>'+
+        '<button class="iconbtn" aria-label="'+t('Borrar')+'" title="'+t('Borrar')+'">✕</button></div>';
+      var f=d.querySelectorAll('input'), b=d.querySelectorAll('button');
+      f[0].addEventListener('change',function(){if(f[0].value){q.begin_time=hm2min(f[0].value);sendQuietMore();}});
+      f[1].addEventListener('change',function(){if(f[1].value){q.end_time=hm2min(f[1].value);sendQuietMore();}});
+      b[0].addEventListener('click',function(){q.is_open=q.is_open?0:1;sendQuietMore();});
+      b[1].addEventListener('click',function(){quietMore.splice(i,1);sendQuietMore();});
+      box.appendChild(d);
+    });
+  }
+  document.getElementById('quietAdd').addEventListener('click',function(){ quietMore.push({is_open:1,begin_time:840,end_time:960}); sendQuietMore(); });
+  // ---- idioma de la voz, calibración y nombre ----
+  (function(){ var s=document.getElementById('voiceType');
+    ['',0,1,2,3,4,5,6,7,8,9,10].forEach(function(n){ var o=document.createElement('option'); o.value=n; o.textContent=n===''?t('Sin cambiar'):t('Voz {n}',{n:n}); s.appendChild(o); });
+    s.addEventListener('change',function(){ if(s.value!=='')api('voice_type',{value:+s.value}); });
+  })();
+  document.getElementById('calibBtn').addEventListener('click',async function(){
+    var b=this;
+    if(!await uiConfirm(t('Pon el robot fuera de la base, en un suelo plano y estable, y no lo muevas mientras se calibra.'),t('Calibración')))return;
+    b.disabled=true; b.textContent=t('Calibrando…');
+    var r; try{ r=await api('calibrate'); }catch(e){ r={ok:false}; }
+    b.disabled=false; b.textContent=t('Calibrar');
+    uiAlert(r.ok?t('Calibrado. Ahora apaga el robot y vuelve a encenderlo.'):t('No se ha podido calibrar')+(r.error?': '+t(r.error):''),t('Calibración'));
+  });
+  document.getElementById('robotName').addEventListener('change',function(){
+    var i=this; fetch(BASE+'api/prefs/name',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:i.value})}).then(function(r){return r.json();}).then(function(r){ i.value=r.name; paintName(); });
+  });
   wireToggle('quietTog',function(){sendQuiet();});
   document.getElementById('quietBegin').addEventListener('change',sendQuiet);
   document.getElementById('quietEnd').addEventListener('change',sendQuiet);
@@ -2993,10 +3094,12 @@
     ws.onerror=function(){try{ws.close();}catch(e){}};
   }
   fetch(BASE+'api/state').then(function(r){return r.json();}).then(function(s){st=s;render();});
+  var INFO={};
+  function paintName(){ var n=document.getElementById('robotName').value||INFO.model, s=document.getElementById('devSub');
+    if(s&&n)s.textContent=n+' · '+t(INFO.mode==='cloud'?'control cloud + local':'control local'); }
   // modelo real + versión reales en cabecera y pie (antes hardcodeados; issue #1)
   fetch(BASE+'api/info').then(function(r){return r.json();}).then(function(info){
-    var sub=document.getElementById('devSub');
-    if(sub&&info.model) sub.textContent=info.model+' · '+t(info.mode==='cloud'?'control cloud + local':'control local');
+    INFO=info; document.getElementById('robotName').value=info.name||''; document.getElementById('robotName').placeholder=info.model||''; paintName();
     var ver=document.getElementById('appVer');
     if(ver&&info.version) ver.textContent='v'+info.version;
     if(info.backend==='legacy'){ document.body.classList.add('legacy'); renderSchedules();   // Conga 3xxx/4xxx

@@ -22,6 +22,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from backend.bag import BagCare
 from backend.battery import BatteryHealth
 from backend.due import DAYS_DEFAULT
 from backend.history import HistoryStore
@@ -39,7 +40,8 @@ def _default_ui_prefs() -> dict:
     # de idioma de la propia interfaz web (langSel, puramente client-side) -- el front llama a
     # /api/prefs/lang cuando el usuario lo cambia ahí.
     return {"map_image_live": False, "map_image_interval": 30,
-            "resend_before_clean": False, "due_days": DAYS_DEFAULT, "lang": "es"}
+            "resend_before_clean": False, "due_days": DAYS_DEFAULT, "lang": "es",
+            "name": ""}
 
 
 def robot_data_dir(base: str, sn) -> str:
@@ -65,6 +67,7 @@ class RobotContext:
     house_maps: MapStore = field(init=False)          # mapas de la casa vistos (para listar/cambiar)
     history: HistoryStore = field(init=False)         # registro de actividad (historial de limpiezas)
     battery_health: BatteryHealth = field(init=False)   # ciclos, consumo, carga y salud
+    bag_care: BagCare = field(init=False)             # recordatorio de cambiar la bolsa de la base
     sensor_care: SensorCare = field(init=False)       # aviso de limpiar sensores cada 35 h de trabajo
     # puente MQTT (MqttBridge): lo crea app.py después de cargar las preferencias
     mqtt: Any = None
@@ -106,6 +109,7 @@ class RobotContext:
         self.history = HistoryStore(self.data("history.json"))
         self.battery_health = BatteryHealth(self.data("battery_health.json"))
         self.sensor_care = SensorCare(self.data("sensor_care.json"))
+        self.bag_care = BagCare(self.data("bag_care.json"))
 
     @contextlib.contextmanager
     def active(self):

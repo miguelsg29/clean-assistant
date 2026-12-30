@@ -163,6 +163,10 @@ class MqttBridge:
         self.battery_provider = None    # callback -> resumen de salud de batería (backend/battery.py)
         self.sensors_provider = None    # callback -> aviso de limpieza de sensores (backend/sensors.py)
         self.sensors_reset = None       # callback -> 'Hecho' (sensores limpios)
+        self.bag_provider = None        # callback -> recordatorio de la bolsa (backend/bag.py)
+        self.bag_reset = None           # callback -> 'Bolsa cambiada'
+        self._bag_last = None
+        self.name_provider = None       # callback -> nombre del robot puesto por el usuario ('' = el del modelo)
         self._sensors_last = None
         self._battery_last = None
         self._stat_last = {}            # "area"/"time" -> último valor de la limpieza (ver _session_stat)
@@ -355,6 +359,7 @@ class MqttBridge:
                 self._clear_discovery(legacy)
         lang = self._lang()
         dev_name, dev_model = self._model_names()
+        dev_name = (self.name_provider() if self.name_provider else "") or dev_name
         device = {"identifiers": [uid], "name": dev_name,
                   "manufacturer": getattr(self.robot, "manufacturer", None) or
                                   ("Rowenta" if getattr(self.robot, "robeye", False) else "Cecotec"),
@@ -474,6 +479,7 @@ class MqttBridge:
             "command_topic": f"{sc}/reset", "payload_press": "reset", "icon": "mdi:restart"})
         self._sensors_last = None
         self.publish_sensors()
+        self.announce_bag()
         self._disc("sensor", f"{uid}_warning", {
             "name": f"Conga {t(lang, 'Aviso')}", "unique_id": f"{uid}_warning",
             "state_topic": f"conga/{node}/warning", "icon": "mdi:alert"})
@@ -623,6 +629,7 @@ class MqttBridge:
                 ("sensor", f"{uid}_bh_drain"), ("sensor", f"{uid}_bh_charge"),
                 ("sensor", f"{uid}_sensor_hours"), ("binary_sensor", f"{uid}_sensor_due"),
                 ("button", f"{uid}_sensor_reset"), ("button", f"{uid}_clean_all"),
+                ("binary_sensor", f"{uid}_bag_due"), ("button", f"{uid}_bag_reset"),
                 ("button", f"{uid}_clean_due"),
                 ("sensor", f"{uid}_warning"),
                 ("sensor", f"{uid}_reported_fan"), ("sensor", f"{uid}_reported_water"),
@@ -810,6 +817,36 @@ class MqttBridge:
         if s != self._sensors_last:
             self._sensors_last = s
             self._pub(f"conga/{self.node}/sensor_care", s)
+
+    def announce_bag(self):
+        """Entidades del recordatorio de la bolsa: solo si está activado; si no, se retiran."""
+        if not self.client or not self.bag_provider:
+            return
+        uid, bag, lang = self.uid, f"conga/{self.node}/bag", self._lang()
+        if not self.bag_provider()["days"]:
+            for topic in (f"{self.disc}/binary_sensor/{uid}_bag_due/config", f"{self.disc}/button/{uid}_bag_reset/config"):
+                if self._disc_cache.pop(topic, None) is not None:
+                    self._pub(topic, "")
+            return
+        self._disc("binary_sensor", f"{uid}_bag_due", {
+            "name": f"Conga {t(lang, 'Cambiar la bolsa')}", "unique_id": f"{uid}_bag_due",
+            "state_topic": bag, "value_template": "{{ 'ON' if value_json.due else 'OFF' }}",
+            "json_attributes_topic": bag, "payload_on": "ON", "payload_off": "OFF",
+            "device_class": "problem", "icon": "mdi:trash-can"})
+        self._disc("button", f"{uid}_bag_reset", {
+            "name": f"Conga {t(lang, 'Bolsa cambiada')}", "unique_id": f"{uid}_bag_reset",
+            "command_topic": f"{bag}/reset", "payload_press": "reset", "icon": "mdi:restart"})
+        self._bag_last = None
+        self.publish_bag()
+
+    def publish_bag(self):
+        if not self.client or not self.bag_provider:
+            return
+        data = self.bag_provider()
+        s = json.dumps(data, sort_keys=True)
+        if data["days"] and s != self._bag_last:
+            self._bag_last = s
+            self._pub(f"conga/{self.node}/bag", s)
 
     MAP_IMAGE_LIVE_S = 30   # valor por defecto de map_image_live_s (configurable, 5-30 s)
 
@@ -1033,7 +1070,7 @@ class MqttBridge:
                     f"conga/{node}/room_command", f"conga/{node}/plan_run",
                     f"conga/{node}/dust_action",
                     f"conga/{node}/consumable/+/reset", f"conga/{node}/dust_freq/set",
-                    f"conga/{node}/sensor_care/reset",
+                    f"conga/{node}/sensor_care/reset", f"conga/{node}/bag/reset",
                     f"conga/{node}/pref/+/set", f"conga/{node}/sched/+/set",
                     f"conga/{node}/twice/set", f"conga/{node}/turbo_carpet/set",
                     f"conga/{node}/ota/set", f"conga/{node}/quiet/set",
@@ -1197,8 +1234,11 @@ class MqttBridge:
                     q["begin_time"] = _hhmm_to_min(payload)
                 else:
                     q["end_time"] = _hhmm_to_min(payload)
-                self._cmd(cmd.set_quiet(q["is_open"], q["begin_time"], q["end_time"]))
+                extra = (getattr(self.robot.state, "quiet_list", None) or [])[1:]     # las demás se conservan
+                self._cmd(cmd.set_quiet(q["is_open"], q["begin_time"], q["end_time"], extra))
                 self.robot.state.quiet = q
+                if getattr(self.robot.state, "quiet_list", None) is not None:
+                    self.robot.state.quiet_list = [q, *extra]
                 self.publish_state()
                 return
 
@@ -1225,6 +1265,12 @@ class MqttBridge:
 
             if topic == f"conga/{node}/dust_action":
                 self._cmd(cmd.dust_action())
+                return
+
+            if topic == f"conga/{node}/bag/reset":
+                if self.bag_reset:
+                    self.bag_reset()
+                    self.publish_bag()
                 return
 
             if topic == f"conga/{node}/sensor_care/reset":

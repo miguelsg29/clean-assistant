@@ -23,7 +23,7 @@ POST /api/prefs/map_image_interval, POST /api/prefs/map_image_live, POST /api/pr
 POST /api/robot/orders/delete, POST /api/robot/orders/refresh, POST /api/robot/orders/toggle,
 POST /api/robot/zones/delete, POST /api/robot/zones/update, POST /api/room/update, POST /api/rooms/merge,
 POST /api/rooms/split, POST /api/schedules/delete, POST /api/schedules/run, POST /api/schedules/save,
-POST /api/schedules/toggle, POST /api/sensors/reset, POST /api/view/set, POST /api/zones/add,
+POST /api/schedules/toggle, POST /api/sensors/reset, GET /api/bag, POST /api/bag/reset, POST /api/bag/days, POST /api/prefs/name, POST /api/view/set, POST /api/zones/add,
 POST /api/zones/delete, POST /api/zones/rename, POST /api/zones/update"""
 OLD_MAPS = {"maps": [{"id": 7, "name": "Casa"}], "deleted": []}
 # carpeta de una instalación con un solo robot, con el contenido que dejaba la 0.39.8. Escrito a mano a
