@@ -48,6 +48,8 @@ class RealRobot:
         self.clean_prefs = lambda: {}  # ajustes elegidos en la web o HA: {mode,fan,water…} (lo enlaza app.py)
         self._oneoff = None            # horario inmediato pendiente de borrar {orderid, ts, started}
         self._prefs = {}               # últimos set_preference enviados {ctrltype: valor}
+        self._preview = (0.0, None)    # (hora, id) del último mapa que ha pedido la app oficial
+        self._selected_map = None      # mapa que la app oficial ha puesto como activo
         self.home_ts = 0.0             # última vez que se le mandó volver a la base
         self.on_update = None          # callback opcional (estado -> push)
         self.on_map = None             # callback opcional (mapa -> push)
@@ -461,10 +463,45 @@ class RealRobot:
         self.log("  [robot] sin mapa (se han borrado todos)")
         self._notify_map()
 
+    PREVIEW_S = 15
+
+    def _note_app_map(self, ctrl, d: dict):
+        """Apunta qué mapa pide (getMapAll) o activa (selectMapPlan) la app oficial."""
+        try:
+            if ctrl == "getMapAll":
+                self._preview = (time.time(), int(d["maplist"][-1]["map_id"]))
+            elif ctrl == "selectMapPlan" and d.get("type") == 1:
+                self._selected_map = int(d["mapid"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
+
+    def _is_preview(self) -> bool:
+        """¿El mapa que llega puede ser la vista previa de otro? Al abrir «Mapas», la app oficial pide todos
+        los de la casa y el mapa no dice cuál es: se mostraba como el actual y sus zonas prohibidas se
+        añadían al activo. El actual vuelve a llegar enseguida."""
+        ts, mid = self._preview
+        active = self.state.map_head_id
+        return bool(mid and active and mid not in (active, self._selected_map)
+                    and time.time() - ts < self.PREVIEW_S)
+
+    def _keep_ota(self, reported: int):
+        """El robot tiende a REACTIVAR las actualizaciones automáticas al reconectar o con la app oficial. Si
+        difieren de la preferencia (ota_enforce, la fija app.py; por defecto OFF), se reaplica."""
+        enforce = getattr(self, "ota_enforce", None)
+        if enforce is not None and reported != enforce:
+            self.command(cmd.set_upgrade(bool(enforce)))
+            self.state.auto_upgrade = enforce
+            self.log(f"  [robot] OTA reaplicado a {'ON' if enforce else 'OFF'} "
+                     f"(el robot lo había puesto en {'ON' if reported else 'OFF'})")
+        else:
+            self.state.auto_upgrade = reported
+
     def _observe(self, direction, payload):
         """En modo cloud: alimenta estado/mapa desde el tráfico y registra los
         comandos de la app (para depurar funciones aún no integradas)."""
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload or b"sweeper-map" in payload):
+            if self._is_preview():
+                return
             try:
                 m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
                 path = self._take_path(m)
@@ -515,6 +552,7 @@ class RealRobot:
             self._note_ack(d)
         if direction == "nube->robot" and isinstance(d, dict):
             self._note_planned(d)                     # limpieza por habitación lanzada desde la app
+            self._note_app_map(ctrl, d)
             if ctrl == "set_mode" and d.get("type") in (0, 3):
                 self._pause_ts = 0.0                  # la app manda limpiar o volver a la base
         if direction == "robot->nube" and ctrl == "status":   # estado del 6090 (ver _handle_msg)
@@ -525,6 +563,8 @@ class RealRobot:
             return
         if direction == "robot->nube" and ctrl == "noticeSaveMap":
             self._parse_ack(d)                        # mapa nuevo sin guardar, como en local
+        if direction == "robot->nube" and ctrl == "get_device_info" and "auto_upgrade" in d:
+            self._keep_ota(1 if d["auto_upgrade"] else 0)
         if not self._provisioned and isinstance(d, dict):
             self._capture({"did": d.get("did"), "userid": d.get("userid")})
         # las consultas (get*) solo valen como RESPUESTA del robot: la petición de la nube (p. ej.
@@ -708,9 +748,12 @@ class RealRobot:
         if self._diag["info"] < 4 and (self.state.auto_upgrade is None
                                        or self.state.collect_freq is None):
             self._diag["info"] += 1
-            self.command(cmd.query("get_upgrade_config", uid))
             self.command(cmd.query("get_voice", uid))
             self.command(cmd.get_pref(16))          # frecuencia de autovaciado
+        # una vez por conexión (hasta que conteste): puede haberlas reactivado, ver _keep_ota
+        if self._diag.get("ota", 0) < 4:
+            self._diag["ota"] = self._diag.get("ota", 0) + 1
+            self.command(cmd.query("get_upgrade_config", uid))
         # consumibles: en algunas unidades solo aparecen tras varias peticiones (o tras abrir la
         # app de Cecotec). Se reintenta de forma persistente y espaciada (cada ~20 s, hasta ~30
         # veces) hasta que el robot los envíe, para que salgan sin abrir la app (issue #1, @teosoft0).
@@ -947,17 +990,8 @@ class RealRobot:
                                       ("main_brush", "side_brush", "filter", "dishcloth")}
             changed = True
         elif ctrl == "get_upgrade_config":
-            reported = 1 if data.get("auto_upgrade") else 0
-            # el robot tiende a REACTIVAR las actualizaciones automáticas al reconectar; si difieren
-            # de la preferencia (ota_enforce, la fija app.py; por defecto OFF), se reaplican.
-            enforce = getattr(self, "ota_enforce", None)
-            if enforce is not None and reported != enforce:
-                self.command(cmd.set_upgrade(bool(enforce)))
-                self.state.auto_upgrade = enforce
-                self.log(f"  [robot] OTA reaplicado a {'ON' if enforce else 'OFF'} "
-                         f"(el robot lo había puesto en {'ON' if reported else 'OFF'})")
-            else:
-                self.state.auto_upgrade = reported
+            self._diag["ota"] = 4
+            self._keep_ota(1 if data.get("auto_upgrade") else 0)
             changed = True
         elif ctrl == "getOrder6090":
             self.orders = data.get("orders", []) or []

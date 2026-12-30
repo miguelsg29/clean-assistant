@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.41.1
+- **Cloud + Local: abrir «Mapas» en la app oficial ya no mezcla los mapas.** Clean Assistant tomaba la vista previa de
+  otro mapa por el actual y añadía sus zonas prohibidas al activo. Si tienes varios mapas y usas ese modo, revisa que
+  no te haya aparecido alguna zona de más.
+- **Las actualizaciones automáticas del robot se comprueban en cada conexión**, y también en Cloud + Local. El robot
+  podía reactivarlas por su cuenta y Clean Assistant las seguía mostrando desactivadas.
+
 ## 0.41.0
 - **Aviso cuando una limpieza programada se deja habitaciones**, por ejemplo por una puerta cerrada: hasta ahora el
   robot volvía a la base sin decir nada. Sale en la pestaña Actividad y como notificación de Home Assistant, que se
