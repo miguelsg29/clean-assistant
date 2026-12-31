@@ -52,6 +52,39 @@ for model in ("CECOTECCRL30S-1001", "CECOTECCRL300-1001"):      # 6090 (#31) y 4
     sent.clear()
     rb.command(cmd.clean_rooms([3]))
     assert [c["control"] for c in sent] == ["setRoomCleanPlan"], (model, sent)
+# el 4690 con el depósito de solo polvo no arranca un plan con agua (521, #72): se le manda sin ella
+C4690 = "CECOTECCRL300-1001"
+
+
+def plan_water(water="Medio", model=C4690):
+    """El agua que lleva la orden de limpiar dos habitaciones; los ajustes elegidos no cambian."""
+    rb.cfg.project_type = model
+    for c in (cmd.fan("Turbo"), cmd.water(water), cmd.mop("Estándar"), cmd.clean_rooms([3, 4])):
+        rb.command(c)
+    check(rb._prefs == {1: 3, 2: cmd.WATER[water], 15: 1}, rb._prefs)
+    rooms = sent[-1]["order"]["roomPer"]
+    check([(r["room_id"], r["windpower"], r["shake_shift"]) for r in rooms] == [(3, 3, 1), (4, 3, 1)], rooms)
+    level = {r["waterlevel"] for r in rooms}
+    return level.pop() if len(level) == 1 else level
+
+
+def box(n):
+    rb.state.update_from_report({"dustBox_type": n}, C4690)
+
+
+rb.state = RobotState(map_head_id=99)
+check(plan_water() == 12, "si aún no ha dicho cuál lleva, como hasta ahora")
+box(1)
+check(plan_water() == 10 and plan_water("Off") == 10, "solo polvo: sin agua")
+rb.state.update_from_report({"battary": 160}, C4690)
+check(plan_water() == 10, "un informe parcial no lo olvida")
+check(plan_water(model="CECOTECCRL30S-1001") == 12, "los demás modelos, igual")
+box(3)
+check(plan_water() == 12 and plan_water("Alto") == 13, "al ponerle el de agua: la elegida")
+box(1)
+rb._new_session()
+check(plan_water() == 12, "tras reconectar puede llevar otro: no vale el de antes")
+
 rb.cfg.project_type = "CECOTECCRL350-1001"
 rb.command(cmd.clean_rooms([11]))
 check(sent[-1]["control"] == "setRoomClean", sent[-1])

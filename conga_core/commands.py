@@ -406,6 +406,9 @@ ROOMS_AS_PLAN = ("CECOTECCRL30V-7003", "CECOTECCRL30V-7004",   # 7004: Conga 709
                  "CECOTECCRL30S-1001",   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
                  "CECOTECCRL300-1001",   # 4690: con setRoomClean sale y vuelve a la base, como el 6090 (#72)
                  "CECOTECCRL20S-2001")   # 3890 Ultra: sin mopa no ejecuta el horario inmediato (#30)
+# modelos que no arrancan un plan con agua si llevan el depósito de solo polvo: aviso 521 (#72)
+PLAN_WATER_NEEDS_TANK = ("CECOTECCRL300-1001",)
+DUST_BOX_ONLY = 1            # dustBox_type en dos 4690: 0 sin depósito, 1 solo polvo, 3 con agua
 
 
 def run_plan(room_ids, map_head_id, rooms_meta=None, twice=False, fan=2, water=10, mop=0,

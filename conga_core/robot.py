@@ -116,6 +116,10 @@ class RealRobot:
                 scrub = saved.get("mode") == "Fregado"
                 if scrub:       # tras un reinicio aún no se ha mandado ningún ajuste: valen los guardados
                     p = {1: cmd.FAN.get(saved.get("fan"), 2), 2: cmd.WATER.get(saved.get("water"), 10), **p}
+            if (self.cfg.project_type in cmd.PLAN_WATER_NEEDS_TANK and self.state.dust_box == cmd.DUST_BOX_ONLY
+                    and p.get(2, cmd.WATER["Off"]) != cmd.WATER["Off"]):
+                p = {**p, 2: cmd.WATER["Off"]}       # solo en esta orden: el ajuste elegido no cambia
+                self.log("  [robot] lleva el depósito de solo polvo: limpia sin agua")
             control = cmd.run_plan(control.get("roomsID") or [], self.state.map_head_id,
                                    self.rooms_meta(), bool(control.get("clean_type")),
                                    p.get(1, 2), p.get(2, 10), p.get(15, 0), self.cfg.project_type, scrub)
@@ -306,6 +310,7 @@ class RealRobot:
         self._diag = {"quiet": 0, "info": 0}
         self._got_map = False
         self._last_zones = None
+        self.state.dust_box = None     # se lo han podido cambiar mientras estaba desconectado
         self.reconnected = True   # tras (re)conectar, CA re-envía las zonas (se pierden al reiniciar)
 
     def _take_session(self, tls, only_if_free=False):
