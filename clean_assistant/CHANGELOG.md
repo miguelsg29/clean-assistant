@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.43.0
+Dos aportaciones de @D4n1984:
+
+- **Historial de planos** (Ajustes → Mapas de la casa). Clean Assistant guarda hasta diez versiones de cada plano para
+  verlas o descargarlas, aunque el robot pierda su mapa. Son de consulta: no se pueden devolver al robot.
+- **Reenviar ajustes y reenviar zonas antes de limpiar son ahora dos opciones.** Si tenías activada la de antes, quedan
+  activadas las dos.
+  - Las zonas creadas en la app oficial ya no se pierden al reenviar.
+  - Si las zonas prohibidas no se pueden enviar, no se empieza a limpiar y se explica por qué.
+  - Si el robot no admite algún ajuste, limpia igualmente.
+
+Además:
+- Si no había ninguna zona en Clean Assistant, reenviar antes de limpiar podía borrar las del robot. Corregido.
+- Si el robot no acepta la orden de limpiar, la web avisa.
+- Conga antiguos (3xxx/4xxx): al cambiar de mapa ya no se mezclan las habitaciones y paredes del anterior.
+
 ## 0.42.1
 - **El sonido y el volumen del robot se leen también después de reiniciar Clean Assistant.** Hasta ahora Ajustes podía
   mostrar otro valor.

@@ -1553,7 +1553,7 @@ async def lifespan(app: FastAPI):
         c.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.42.1", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.43.0", lifespan=lifespan)
 
 if MULTI:
     from backend.robot_path import RobotPath
