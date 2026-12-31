@@ -90,6 +90,33 @@ def select_mode(name: str):
     return {"control": "set_mode", "mapid": 0, "type": CLEAN_MODES[name], "value": 4}
 
 
+MODE_AREA = 6            # modo «Área»: el que usa la app oficial para limpiar una zona dibujada
+WORKMODE_AREA = 35       # el robot tiene una zona seleccionada y espera la orden de arrancar
+
+
+def select_area_mode():
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 4}
+
+
+def start_area():
+    """Arranca la zona seleccionada. OJO: start() (type 0) vuelve a Auto y limpia la casa entera."""
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 1}
+
+
+def pause_area():
+    return {"control": "set_mode", "mapid": 0, "type": MODE_AREA, "value": 2}
+
+
+WORKMODE_POINT = 14      # modo Punto elegido, esperando los puntos
+
+
+def clean_points(points, map_id: int, ctrl: int = 1):
+    """Modo «Punto» de la app: limpia unos 2 x 2 m alrededor de cada punto (metros). ctrl: 1 iniciar o
+    reanudar, 2 pausar; siempre con la lista entera (captura de la app con un 8090, dic 2026)."""
+    return {"control": "set_mult_navigation", "ctrl_value": ctrl, "mapid": int(map_id),
+            "robotRoute": [{"x": float(x), "y": float(y)} for x, y in points]}
+
+
 def direct(direction: int, angle: int = 0):
     return {"control": "set_direct", "direction": int(direction), "angle": angle}
 
@@ -98,6 +125,12 @@ def direct(direction: int, angle: int = 0):
 def clean_rooms(room_ids, twice: bool = False):
     return {"control": "setRoomClean", "ctrlValue": 1,
             "roomsID": list(room_ids), "clean_type": 1 if twice else 0}
+
+
+def calibrate():
+    """Calibración de la app oficial (captura con un 8090, dic 2026): fuera de la base, en un suelo
+    plano y sin moverlo. Contesta dos veces: al recibirla y, unos 3 s después, al terminar."""
+    return {"result": 0, "control": "device_ctrl", "ctrltype": 1, "operation": 1}
 
 
 def locate():
@@ -157,10 +190,14 @@ def set_time(epoch: int | None = None, tz_offset_sec: int | None = None):
     return {"control": "set_time", "timezone": int(tz_offset_sec), "time": int(epoch)}
 
 
-def set_quiet(is_open: bool, begin_min: int, end_min: int):
-    return {"control": "set_quiet", "quiet_count": 1,
-            "quiet_list": [{"quietID": 0, "is_open": 1 if is_open else 0,
-                            "begin_time": int(begin_min), "end_time": int(end_min)}]}
+def set_quiet(is_open: bool, begin_min: int, end_min: int, extra=None):
+    """No molestar. `extra`: las demás franjas ({is_open, begin_time, end_time}); se manda siempre la
+    lista entera, así que sin ellas el robot se quedaría solo con la primera."""
+    wins = [{"is_open": is_open, "begin_time": begin_min, "end_time": end_min}, *(extra or [])]
+    return {"control": "set_quiet", "quiet_count": len(wins),
+            "quiet_list": [{"quietID": i, "is_open": 1 if w.get("is_open") else 0,
+                            "begin_time": int(w["begin_time"]), "end_time": int(w["end_time"])}
+                           for i, w in enumerate(wins)]}
 
 
 # ---------------- consultas de estado ----------------
@@ -179,9 +216,13 @@ def lock_device(userid: int):
 
 
 # ---------------- mapa ----------------
-def get_map():
-    """Pide el estado con el map_head_id (igual que la app oficial)."""
-    return {"control": "get_map", "mapid": 0, "type": 0, "mask": 1}
+MAP_MASK_AREA, MAP_MASK_POINT, MAP_MASK_EDIT = 2, 3, 5   # ver get_map
+
+
+def get_map(map_id: int = 0, mask: int = 1):
+    """Pide el estado con el map_head_id (igual que la app oficial). OJO: la máscara también cambia el
+    modo del robot: 2 = Área (workMode 35), 3 = Punto (14), 5 = volver a reposo (0)."""
+    return {"control": "get_map", "mapid": int(map_id), "type": 0, "mask": mask}
 
 
 def get_map_all(map_id: int):
@@ -313,12 +354,15 @@ def build_order(plan, map_head_id, rooms_meta=None, enable=None, project_type=No
         # igual que el setOrder6090 de la app del 3890 (log Cloud+Local de @Here87, 26-oct)
         room_per = [{"room_id": rp["room_id"], "windpower": rp["windpower"], "isDone": False,
                      "room_material": 0, "sweep_mode": mode, "room_name": rp["room_name"],
-                     "waterlevel": rp["waterlevel"], "carpet": 0, "isExpland": False,
+                     # «sin agua» es 0 en estos modelos: con 10 el robot pide la mopa (522, #14)
+                     "waterlevel": 0 if rp["waterlevel"] == WATER["Off"] else rp["waterlevel"],
+                     "carpet": 0, "isExpland": False,
                      "twiceclean": rp["twiceclean"], "isExist": False, "cleanmode": mode,
                      "room_type": rp["room_type"]} for rp in room_per]
         return {"control": "setOrder6090", "order": {
-            "arealist": [], "orderid": _order_id(plan), "enable": 1 if en else 0, "repeat": 1,
-            "weekday": weekday, "mapid": int(map_head_id), "virwallList": [],
+            "arealist": plan.get("arealist") or [], "orderid": _order_id(plan),
+            "enable": 1 if en else 0, "repeat": 1,
+            "weekday": weekday, "mapid": int(map_head_id), "virwallList": plan.get("virwallList") or [],
             "day_time": day_time, "roomPer": room_per, "order_name": plan.get("name", "Plan")}}
     return {"control": "setOrder6090", "order": {
         "orderid": _order_id(plan), "order_name": plan.get("name", "Plan"),
@@ -326,7 +370,8 @@ def build_order(plan, map_head_id, rooms_meta=None, enable=None, project_type=No
         "weekday": weekday,
         "day_time": day_time,
         "mapid": int(map_head_id), "mapName": "Interior",
-        "is_global": 0, "clean_type": 0, "arealist": [], "virwallList": [],
+        "is_global": 0, "clean_type": 0, "arealist": plan.get("arealist") or [],
+        "virwallList": plan.get("virwallList") or [],
         "roomPer": room_per}}
 
 
@@ -336,7 +381,7 @@ def delete_order(orderid): return {"control": "deleteOrder6090", "orderid": int(
 # modelos SIN orden directa de limpiar habitación: su app oficial lo hace con un horario que empieza
 # YA (setOrder6090 con la hora/día actuales y orderid = epoch). Informe de @mactron254 (#12) sobre la
 # app del 3890: setRoomClean/3047 existe pero es código muerto (#14).
-ROOMS_AS_ORDER = ("CECOTECCRL20S-1001", "CECOTECCRL20S-2001")
+ROOMS_AS_ORDER = ("CECOTECCRL20S-1001",)
 
 
 def immediate_order(room_ids, map_head_id, rooms_meta=None, project_type=None, now=None):
@@ -358,16 +403,33 @@ def immediate_order(room_ids, map_head_id, rooms_meta=None, project_type=None, n
 # (setRoomCleanPlan, CMD 224 «ejecutar plan de habitaciones»), que va fino. Captura de @zjuanma con
 # el 7090 (#15) + informe de @mactron254 (#12).
 ROOMS_AS_PLAN = ("CECOTECCRL30V-7003", "CECOTECCRL30V-7004",   # 7004: Conga 7090 IA (#28, @davidbagar)
-                 "CECOTECCRL30S-1001")   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
+                 "CECOTECCRL30S-1001",   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
+                 "CECOTECCRL20S-2001")   # 3890 Ultra: sin mopa no ejecuta el horario inmediato (#30)
 
 
 def run_plan(room_ids, map_head_id, rooms_meta=None, twice=False, fan=2, water=10, mop=0,
-             project_type=None):
+             project_type=None, scrub=False):
     """Limpieza de habitaciones YA como «ejecutar plan» (ver ROOMS_AS_PLAN). fan/water/mop son
-    los valores del robot (los últimos set_preference enviados)."""
+    los valores del robot (los últimos set_preference enviados). `scrub`: modo «Fregado» (solo lo usan
+    los modelos de ORDER_APP_SHAPE)."""
     plan = {"orderid": int(_time.time()), "name": "Clean Assistant",
             "rooms": [{"room": int(r), "fan": fan, "water": water, "mop": mop, "twice": twice}
                       for r in room_ids]}
+    if project_type in ORDER_APP_SHAPE:
+        # igual que el setRoomCleanPlan de la app del 3890 Ultra (log Cloud+Local de @gmontojo, #30):
+        # sin id, mapa ni hora. Al fregar manda cleanmode 2 y el agua elegida (13 Alto, 11 Bajo; el robot
+        # pasa a workMode 36). En los demás modos el agua va a 0: con otra cosa puede pedir la mopa (522)
+        mode = CLEAN_MODES["Fregado"] if scrub else ORDER_CLEANMODE.get(project_type, 0)
+        water = _lvl(WATER, water)
+        level = water if scrub and water != WATER["Off"] else 0
+        rooms_meta = rooms_meta or {}
+        return {"control": "setRoomCleanPlan", "order": {
+            "arealist": [], "orderid": 0, "enable": 0, "repeat": 0, "weekday": 0, "mapid": 0,
+            "virwallList": [], "day_time": 0, "roomPer": [
+                {"room_id": int(r), "windpower": _lvl(FAN, fan), "isDone": False, "room_material": 0,
+                 "sweep_mode": 0, "room_name": rooms_meta.get(int(r), {}).get("name", ""),
+                 "waterlevel": level, "carpet": 0, "isExpland": False, "twiceclean": 1 if twice else 0,
+                 "isExist": False, "cleanmode": mode, "room_type": 0} for r in room_ids]}}
     order = build_order(plan, map_head_id, rooms_meta, False, project_type)["order"]
     return {"control": "setRoomCleanPlan", "order": order}
 

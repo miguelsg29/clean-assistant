@@ -57,6 +57,15 @@ def mqtt_match(filt, topic):
     if len(f) != len(t): return False
     return all(a == "+" or a == b for a, b in zip(f, t))
 
+# --- botón «Limpiar lo que toca»: usa los ajustes de los selectores
+br.due_provider = lambda: [13, 15]
+sent.clear(); br._vacuum_command("clean_due")
+assert sent[-1]["control"] == "setRoomClean" and sent[-1]["roomsID"] == [13, 15], sent
+br.due_provider = lambda: []
+sent.clear(); br._vacuum_command("clean_due"); assert sent == []
+mock._go("docked")
+br.due_provider = lambda: [13]
+
 # --- 0. toda command_topic publicada debe estar suscrita ---
 br._on_connect(fake, None, None, 0)
 cmd_topics = set()
@@ -68,9 +77,28 @@ for topic, payload, _ in fake.pubs:
 for ct in sorted(cmd_topics):
     assert any(mqtt_match(s, ct) for s in fake.subs), f"command_topic SIN suscripcion: {ct}"
 print("cobertura de suscripciones OK:", len(cmd_topics), "command_topics, todas suscritas")
+
+# --- 0b. todo config de discovery lleva el MISMO bloque `device` completo ---
+# (si un sensor llega a HA antes que el aspirador con solo `identifiers`, el dispositivo nace sin
+#  nombre y los entity_id salen con un prefijo equivocado: sensor.localhost_bateria)
+devices = {}
+for topic, payload, _ in fake.pubs:
+    if topic.endswith("/config") and payload:
+        dev = json.loads(payload).get("device")
+        assert dev, f"config sin bloque device: {topic}"
+        for k in ("identifiers", "name", "manufacturer", "model"):
+            assert dev.get(k), f"device sin '{k}' en {topic}: {dev}"
+        devices[topic] = json.dumps(dev, sort_keys=True)
+assert len(set(devices.values())) == 1, "los configs no comparten el mismo bloque device"
+print("bloque device completo y unico en", len(devices), "configs de discovery")
 fake.pubs.clear(); fake.subs.clear()
 
 # --- 1. discovery ---
+# sin cambios no se republica ninguna config (antes, las ~46 en cada mapa, #14)
+br.publish_discovery()
+assert not [p for p in fake.pubs if p[0].endswith("/config")], "republica configs sin cambios"
+br._disc_cache.clear()                     # como tras reconectar al broker o reiniciar HA
+fake.pubs.clear()
 br.publish_discovery()
 topics = [p[0] for p in fake.pubs]
 def has(t): return any(x == t for x in topics)

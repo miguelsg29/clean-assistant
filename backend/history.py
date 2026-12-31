@@ -4,8 +4,8 @@ Cada entrada resume una sesión de limpieza: tipo (manual/programada), habitacio
 m² limpiados, duración, fecha/hora y día de la semana. Se persiste en history.json.
 """
 from __future__ import annotations
-import json
-import os
+
+from conga_core import jsonstore
 
 
 class HistoryStore:
@@ -16,25 +16,19 @@ class HistoryStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.entries = json.load(f).get("entries", [])
-            except Exception:
-                self.entries = []
+        data = jsonstore.load(self.path, {}).get("entries")
+        self.entries = data if isinstance(data, list) else []
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"entries": self.entries[-self.cap:]}, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"entries": self.entries[-self.cap:]}, indent=1)
 
     def add(self, entry: dict):
-        """Añade una entrada. Si ya existe una con el mismo id (p. ej. un informe de la nube
-        re-subido), NO la duplica y devuelve None. Devuelve la entrada si se añadió."""
-        eid = entry.get("id")
-        if eid is not None and any(e.get("id") == eid for e in self.entries):
+        """Añade una entrada. Si ya existe una del mismo tipo con el mismo id (p. ej. un informe de
+        la nube re-subido), NO la duplica y devuelve None. Devuelve la entrada si se añadió.
+        Se mira también el tipo: el id es la hora en ms, y un aviso que llega a la vez que empieza
+        la limpieza («Depósito de agua bajo») tiene el mismo; sin esto la limpieza se perdía."""
+        eid, kind = entry.get("id"), entry.get("kind")
+        if eid is not None and any(e.get("id") == eid and e.get("kind") == kind for e in self.entries):
             return None
         self.entries.append(entry)
         self.entries = self.entries[-self.cap:]
@@ -43,6 +37,10 @@ class HistoryStore:
 
     def list(self, limit: int = 120) -> list[dict]:
         return list(reversed(self.entries[-limit:]))     # más recientes primero
+
+    def last_clean(self) -> dict | None:
+        """Última limpieza que llegó a limpiar algo (las de 0 m² no cuentan), o None."""
+        return next((e for e in reversed(self.entries) if e.get("kind") == "clean" and e.get("area")), None)
 
     def clear(self):
         self.entries = []

@@ -5,11 +5,10 @@ rooms:[{room, fan, water, mop, twice}]}. Se persisten en schedules.json y se
 sincronizan con el robot con setOrder6090 (por orderid estable) / deleteOrder6090.
 """
 from __future__ import annotations
-import json
-import os
 import time
 
 from conga_core import commands as cmd
+from conga_core import jsonstore
 
 
 def _slug(name: str) -> str:
@@ -20,8 +19,13 @@ def _slug(name: str) -> str:
 # escalas inversas (valor del robot -> nombre) para reconstruir un plan desde getOrder6090
 _FAN_REV = {v: k for k, v in cmd.FAN.items()}
 _WATER_REV = {v: k for k, v in cmd.WATER.items()}
+_WATER_REV[0] = "Off"   # 3890: en sus horarios «sin agua» es 0 (#14, @erepiso y @nmantonio)
 _MOP_REV = {v: k for k, v in cmd.MOP.items()}
 _WD_REV = [("dom", 1), ("lun", 2), ("mar", 4), ("mie", 8), ("jue", 16), ("vie", 32), ("sab", 64)]
+
+
+def app_order_name(mins: int) -> str:
+    return f"App · {(mins // 60) % 24:02d}:{mins % 60:02d}"
 
 
 def plan_from_order(order: dict, mapid) -> dict:
@@ -36,11 +40,16 @@ def plan_from_order(order: dict, mapid) -> dict:
                       "water": _WATER_REV.get(r.get("waterlevel"), "Medio"),
                       "mop": _MOP_REV.get(r.get("shake_shift"), "Estándar"),
                       "twice": bool(r.get("twiceclean"))})
-    return {"name": order.get("order_name") or f"Horario {order.get('orderid')}",
+    # los horarios de la app oficial pueden llegar sin nombre: «App · 13:17» se entiende mejor que el
+    # número interno («Horario 1795954623», #30)
+    return {"name": order.get("order_name") or app_order_name(mins),
             "time": f"{(mins // 60) % 24:02d}:{mins % 60:02d}",
             "days": [k for k, b in _WD_REV if wd & b], "rooms": rooms,
             "enable": bool(order.get("enable", 1)), "mapid": mapid,
-            "orderid": order.get("orderid")}
+            "orderid": order.get("orderid"),
+            # zonas propias del horario (p. ej. una zona prohibida creada en la app oficial): se
+            # conservan tal cual para no perderlas si el horario se vuelve a subir (#14)
+            "arealist": order.get("arealist") or [], "virwallList": order.get("virwallList") or []}
 
 
 # Categoría de habitación = dos últimos dígitos del roomTypeId. El robot usa varias
@@ -73,10 +82,11 @@ def _floor(material) -> int:
     return material if material in (1, 2, 3, 4) else 1   # sin definir -> Suave
 
 
-def suggested_plans(rooms) -> list[dict]:
+def suggested_plans(rooms, eco_vacuums: bool = True) -> list[dict]:
     """Planes sugeridos (inactivos) generados del mapa actual, replicando los que
     propone la app de Cecotec. La config de cada habitación depende del plan, de la
-    categoría de la habitación y de su tipo de suelo (agua Off/mopa Off = solo aspira)."""
+    categoría de la habitación y de su tipo de suelo (agua Off/mopa Off = solo aspira).
+    `eco_vacuums=False` (gen. legacy): «Eco» no aspira, se sugiere «Normal» (#63)."""
     real = [r for r in (rooms or []) if r.get("named", True) and r.get("id") is not None]
     if not real:
         return []
@@ -108,6 +118,9 @@ def suggested_plans(rooms) -> list[dict]:
     for p in out:
         p["enable"] = False
         p["suggested"] = True
+        for r in p["rooms"]:
+            if r["fan"] == "Eco" and not eco_vacuums:
+                r["fan"] = "Normal"
     return out
 
 
@@ -119,19 +132,11 @@ class ScheduleStore:
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.plans = json.load(f).get("plans", [])
-            except Exception:
-                self.plans = []
+        data = jsonstore.load(self.path, {}).get("plans")
+        self.plans = data if isinstance(data, list) else []
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"plans": self.plans}, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"plans": self.plans}, indent=1)
 
     def upsert(self, plan: dict) -> dict:
         if not plan.get("id"):

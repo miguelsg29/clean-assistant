@@ -12,9 +12,10 @@
 Se guarda en battery_health.json (no se borra al vaciar el historial).
 """
 from __future__ import annotations
-import json
 import statistics
 import time
+
+from conga_core import jsonstore
 
 KEEP = 200              # registros de limpiezas/cargas guardados
 MIN_CLEANS = 10         # limpiezas válidas para estimar la salud
@@ -31,11 +32,28 @@ class BatteryHealth:
         self._clean = None         # limpieza en curso
         self._charge = None        # carga en curso
         self._dirty_ts = 0.0
-        try:
-            with open(path, encoding="utf-8") as f:
-                self.data.update(json.load(f))
-        except Exception:
-            pass
+        self.data.update(jsonstore.load(path, {}))
+
+    def use_scale_from_100(self):
+        """Modelos cuya batería va de 100 a 200 (#66): lo guardado antes con la escala 0-200 está a la
+        mitad. Se convierte una sola vez; si no, la salud caería de golpe al mezclar las dos escalas."""
+        d = self.data
+        if d.get("scale") == "100-200":
+            return
+        d["discharged_pct"] = d.get("discharged_pct", 0) * 2
+        for c in d.get("cleans", []):
+            for k in ("used", "pct_m2", "pct_min"):
+                if k in c:
+                    c[k] = round(c[k] * 2, 4)
+        for g in d.get("charges", []):
+            for k in ("from", "to"):
+                if k in g:
+                    g[k] = max(0, g[k] * 2 - 100)
+            for k in ("low_rate", "high_rate"):
+                if k in g:
+                    g[k] = round(g[k] * 2, 3)
+        d["scale"] = "100-200"
+        self._save()
 
     # ---------------- muestras ----------------
     def update(self, state, now: float | None = None) -> bool:
@@ -127,11 +145,7 @@ class BatteryHealth:
 
     def _save(self):
         self._dirty_ts = 0.0
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f)
-        except Exception:
-            pass
+        jsonstore.save(self.path, self.data)
 
     # ---------------- resumen ----------------
     def summary(self) -> dict:

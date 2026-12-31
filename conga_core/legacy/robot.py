@@ -11,6 +11,7 @@ a los opcodes legacy equivalentes (ver `command`). Lo no soportado aún se regis
 ignora sin romper nada.
 """
 from __future__ import annotations
+import base64
 import random
 import socket
 import struct
@@ -21,6 +22,8 @@ import json
 
 from .. import commands as cmd
 from .. import map as cmap
+from ..net import KEEPALIVE_IDLE_S, KEEPALIVE_INTERVAL_S, KEEPALIVE_PROBES
+from ..net import enable_keepalive as _enable_keepalive
 from ..state import RobotState, _warn_message, _is_error_fault
 from . import mapdecode
 from . import protobuf as pb
@@ -42,6 +45,9 @@ _RETURNING = {5, 10, 12, 27, 32, 38}
 _PAUSED = {4, 26, 31, 37}
 _CLEANING = {1, 6, 7, 9, 11, 20, 25, 30, 36}
 _MANUAL = {2}
+# Al acabar solo una limpieza completa, el 4090 vuelve a la base y se queda en workMode 11 con la
+# carga activa: sin esto seguía "limpiando" hasta la siguiente orden (visto en un 05423, #12)
+_DONE_CHARGING = 11
 _ZONE_MODES = {30, 31, 32, 35}  # workMode en modo zona (device-mode.mapper)
 _SPOT_MODES = {7, 9, 12, 14}    # workMode en modo punto
 ROOM_PLAN_ID = 2                # plan que usan @agnoc y la app para limpiar por habitaciones
@@ -52,6 +58,22 @@ ROOM_PLAN_ID = 2                # plan que usan @agnoc y la app para limpiar por
 # había invertido por una anotación equivocada de la captura del 25-oct.
 # CA (commands.FAN): Off(=«Máx» en la UI)=0, Eco=1, Normal=2, Turbo=3
 FAN_TO_ROBOT = {0: 3, 1: 0, 2: 1, 3: 2}
+# al RECIBIR (campo 8 del status, DEVICE_MAPID_WORK_STATUS_PUSH) el robot informa la succión en su
+# propia escala; el agua va aparte en el campo 12 (10-13). Medido en un 4090 05421 (#63).
+REPORTED_FAN = {0: "Eco", 1: "Normal", 2: "Turbo", 3: "Off"}   # "Off" = máximo (ver FAN_LABELS_LEGACY)
+REPORTED_WATER = {10: "Off", 11: "Bajo", 12: "Medio", 13: "Alto"}
+
+
+def reported_fan_name(raw):
+    """Nombre canónico (commands.FAN) de la succión que INFORMA el robot, o None si no la trae o es rara."""
+    return REPORTED_FAN.get(raw)
+
+
+def reported_water_name(raw):
+    """Nombre canónico (commands.WATER) del agua que INFORMA el robot, o None si no la trae o es rara."""
+    return REPORTED_WATER.get(raw)
+
+
 # vida (horas) de cada consumible, la MISMA que usa la interfaz (index.html, CONS): el robot legacy
 # da el % de uso y CA trabaja en horas de uso
 CONSUMABLE_LIFE_H = {"main_brush": 300, "side_brush": 220, "filter": 100, "dishcloth": 160}
@@ -63,7 +85,10 @@ MODE_OPS = {2: OP_MOP, 1: OP_EDGE, 5: OP_SPIRAL}   # commands.CLEAN_MODES: Frega
 _MOP_MODES = {36, 37, 38, 40}
 _EDGE_MODES = {25, 26, 27, 29}
 _SPIRAL_MODES = {20, 23}
+SAVE_ECHO_S = 10                       # avisos de mapa pendiente que aún llegan tras responder (cada ~5 s)
 LOCK_EVERY_S = 60                      # la nube real retoma el control (0x1079) cada ~1 min
+# TCP keepalive: un robot que desaparece sin cerrar la conexión (apagado, sin WiFi) deja el recv()
+# bloqueado para siempre; con keepalive el sistema lo detecta en ~60 s y la conexión se cierra
 
 
 def _zone_points(control: dict) -> list:
@@ -82,6 +107,8 @@ def legacy_state(typ, mode, charging: bool, fault) -> str:
         return "returning"
     if mode in _PAUSED:
         return "paused"
+    if mode == _DONE_CHARGING and charging:
+        return "docked"
     if mode in _CLEANING:
         return "cleaning"
     if charging:
@@ -170,7 +197,10 @@ class LegacyRobot:
         self._unhandled = set()        # opcodes ya avisados (para no llenar el log)
         self._lmap = {}                # última sección conocida de cada parte del mapa legacy
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
+        self._cells_src = self._cells = None   # rejilla decodificada (para cleaning_room)
         self._last_zones = None
+        self._last_map = None          # (id, sin guardar, habitaciones): puede cambiar sin que cambie la rejilla
+        self._map_answered = None      # cuándo se envió guardar/descartar (ver SAVE_ECHO_S)
         self._trail_last = None
         self._trail_map = None
         self._diag = {"quiet": 0, "info": 0, "orders": 0}
@@ -289,9 +319,13 @@ class LegacyRobot:
             return self._send("DEVICE_CONTROL_LOCK_REQ", {})
         elif c == "setSaveMap":                            # guardar/descartar el mapa nuevo pendiente
             self.state.pending_map = False
+            self._map_answered = time.monotonic()
             self._notify()
-            return self._send("DEVICE_MAPID_SET_SAVEWAITINGMAP_INFO_REQ",
-                              {1: 1 if control.get("isSave", 1) else 0})
+            r = self._send("DEVICE_MAPID_SET_SAVEWAITINGMAP_INFO_REQ",
+                           {1: 1 if control.get("isSave", 1) else 0})
+            if r.get("ok") is False:
+                self._map_answered = None          # no ha salido: el próximo aviso sí cuenta
+            return r
         elif c == "legacy_goto":                           # ir a un punto (GoToLocation de Congatudo)
             return self._in_background(self._goto, float(control["x"]), float(control["y"]))
         elif c == "legacy_reset_map":                      # reiniciar el mapa (MapReset de Congatudo)
@@ -324,7 +358,7 @@ class LegacyRobot:
             # compartido, que no encaja con los horarios por habitación de CA.
             return {"result": 0}
         self.log(f"  [legacy] comando '{c}' aún no soportado en la generación legacy")
-        return {"ok": False, "error": f"'{c}' no soportado (legacy)"}
+        return {"ok": False, "unsupported": True, "error": f"'{c}' no soportado (legacy)"}
 
     # ---------------- secuencias de varios pasos (portadas de @agnoc) ----------------
     def _in_background(self, fn, *args) -> dict:
@@ -473,7 +507,18 @@ class LegacyRobot:
         self._send_recv("DEVICE_MAPID_SET_AREA_RESTRICTED_INFO_REQ",
                         self._area_info(head["map_head_id"], 0, areas),
                         "DEVICE_MAPID_SET_AREA_RESTRICTED_INFO_RSP")
+        # el robot acepta la lista aunque no le quepa entera (un 4090 se queda con 10 zonas y
+        # descarta el resto sin avisar): se compara con las que devuelve en el mapa
+        sent = sum(1 for _, pts in new if pts)
+        old = self._lmap.get("walls")
         self._request_map()
+        # no vale _send_recv: avisa al llegar la respuesta, antes de que _on_map la decodifique
+        self._wait_for(lambda: self._lmap.get("walls") is not old, 8.0)
+        if self._lmap.get("walls") is not old:
+            kept = sum(1 for _, pts in self._walls_raw() if pts)
+            if kept < sent:
+                self.log(f"  [legacy] OJO: el robot solo ha guardado {kept} de {sent} zonas prohibidas; "
+                         "las demás NO están protegidas (une o borra alguna)")
 
     def _send_recv(self, opname: str, fields: dict, rsp: str, timeout: float = 8.0) -> bool:
         """Envía y espera la respuesta `rsp` (como sendRecv de @agnoc)."""
@@ -540,6 +585,7 @@ class LegacyRobot:
             except OSError:
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            _enable_keepalive(sock)
             if name == "rtc":
                 threading.Thread(target=self._serve_rtc, args=(sock,), daemon=True).start()
             else:
@@ -749,7 +795,10 @@ class LegacyRobot:
         elif op == "DEVICE_MAPID_PUSH_CHARGE_POSITION_INFO":
             self._lmap["charger"] = mapdecode.decode_charge_position(pkt.payload)
         elif op == "DEVICE_MAPID_PUSH_HAS_WAITING_BE_SAVED":
-            self.log("  [legacy] el robot tiene un mapa nuevo pendiente de guardar")
+            if self._map_answered is not None and time.monotonic() - self._map_answered < SAVE_ECHO_S:
+                return                         # se cruzó con la respuesta; si no se guardó, insistirá
+            if not self.state.pending_map:     # el robot lo repite cada ~5 s: solo se avisa una vez
+                self.log("  [legacy] el robot tiene un mapa nuevo pendiente de guardar")
             self.state.pending_map = True
             self._notify()
         elif op == "DEVICE_ORDERLIST_GETTING_RSP":       # horarios guardados en el robot
@@ -832,8 +881,13 @@ class LegacyRobot:
             s.clean_time = g(10)
         if g(9) is not None:
             s.repeat_clean = g(9)
+        pref, water = g(8), g(12)     # succión/agua que INFORMA el robot (succión y agua comparten
+        if pref != s.reported_fan or water != s.reported_water:   # el campo al enviar: 0-3 / 10-13)
+            self.log(f"  [legacy] informa succión/agua: cleanPreference(8)={pref} waterLevel(12)={water}")
+            s.reported_fan, s.reported_water = pref, water
         if g(1):
             s.map_head_id = g(1)
+        self._update_cleaning_room()
         self._notify()
 
     # ---------------- mapa ----------------
@@ -843,6 +897,12 @@ class LegacyRobot:
         except Exception as e:
             self.log(f"  [legacy] mapa no decodificable ({len(payload)} B): {e}")
             return
+        # lo que se recordaba de otro mapa no vale para este (ni sus habitaciones ni sus paredes)
+        new_mid = (d.get("head") or {}).get("map_head_id")
+        old_mid = (self._lmap.get("head") or {}).get("map_head_id")
+        if new_mid is not None and new_mid != old_mid:
+            for key in ("grid", "rooms", "charger", "robot", "walls", "plans"):
+                self._lmap.pop(key, None)
         # no todos los pushes traen todas las secciones (mask): se conserva la última de cada una
         for k in ("head", "grid", "rooms", "charger", "robot", "walls", "maps", "plans"):
             if d.get(k) is not None:
@@ -856,16 +916,20 @@ class LegacyRobot:
         if name:
             self.state.map_name = name
         try:
-            self.map = cmap.build_map(self._legacy_info(name), head["size_x"], head["size_y"])
+            self.map = cmap.hide_placeholders(
+                cmap.build_map(self._legacy_info(name), head["size_x"], head["size_y"]), self.state)
         except ValueError as e:
             self.log(f"  [legacy] mapa vacío o incompleto: {e}")
             return
+        self.map["map_head_id"] = mid
         self.map_empty = False
         self.pose = self.map.get("robot")
         self._accumulate_trail()
+        self._update_cleaning_room()
         zsig = json.dumps(self.map.get("stored_zones", []), sort_keys=True)
-        if self.map["cells_b64"] != self._last_cells or zsig != self._last_zones:
-            self._last_cells, self._last_zones = self.map["cells_b64"], zsig
+        msig = (mid, cmap.making_map(self.state), [(x["id"], x["name"]) for x in self.map["rooms"]])
+        if self.map["cells_b64"] != self._last_cells or zsig != self._last_zones or msig != self._last_map:
+            self._last_cells, self._last_zones, self._last_map = self.map["cells_b64"], zsig, msig
             self._fire(self.on_map)
         else:
             self._fire(self.on_pose)
@@ -906,7 +970,32 @@ class LegacyRobot:
         m["robot"] = self.pose = cell
         m["robot_world"] = {"x": p["x"], "y": p["y"]}
         self._accumulate_trail()
+        self._update_cleaning_room()
         self._fire(self.on_pose)
+
+    def _update_cleaning_room(self):
+        """El robot legacy no informa de qué habitación limpia (no hay cleaning_roomId): se deduce
+        de la celda del mapa bajo su posición. Un segmento «ya limpiado» (id + 50) cuenta como su
+        habitación. Fuera de una limpieza, o si no está sobre una habitación con nombre, es None."""
+        s, m = self.state, self.map
+        room = None
+        pose = (m or {}).get("robot")
+        try:
+            if m and pose and s.state == "cleaning" and m.get("cells_b64"):
+                if m["cells_b64"] is not self._cells_src:
+                    self._cells_src, self._cells = m["cells_b64"], base64.b64decode(m["cells_b64"])
+                w, h = m["bbox"][2], m["bbox"][3]
+                x, y = int(round(pose["x"])), int(round(pose["y"]))
+                if 0 <= x < w and 0 <= y < h and len(self._cells) >= w * h:
+                    v = self._cells[y * w + x]
+                    named = {r["id"] for r in m.get("rooms", []) if r.get("named", True)}
+                    if v in named:
+                        room = v
+                    elif v - cmap.CLEANED_OFFSET in named:
+                        room = v - cmap.CLEANED_OFFSET
+        except (ValueError, OverflowError, TypeError, KeyError, IndexError):
+            room = None      # una pose o un mapa raros (p. ej. NaN) no deben cortar la notificación de estado
+        s.cleaning_room = room
 
     def _accumulate_trail(self):
         """Traza del recorrido en METROS mientras limpia (mismo criterio que RealRobot)."""

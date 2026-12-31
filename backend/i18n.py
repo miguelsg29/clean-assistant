@@ -96,6 +96,12 @@ STR: dict[str, dict[str, str]] = {
                           "fr": "Nettoyer les capteurs", "pl": "Wyczyść czujniki",
                           "de": "Sensoren reinigen", "it": "Pulisci sensori",
                           "nl": "Sensoren schoonmaken", "ca": "Netejar sensors"},
+    "Cambiar la bolsa": {"en": "Change the bag", "pt": "Trocar o saco", "fr": "Changer le sac",
+                          "pl": "Wymień worek", "de": "Beutel wechseln", "it": "Cambia il sacchetto",
+                          "nl": "Zak vervangen", "ca": "Canviar la bossa"},
+    "Bolsa cambiada": {"en": "Bag changed", "pt": "Saco trocado", "fr": "Sac changé",
+                        "pl": "Worek wymieniony", "de": "Beutel gewechselt", "it": "Sacchetto cambiato",
+                        "nl": "Zak vervangen (klaar)", "ca": "Bossa canviada"},
     "Sensores limpiados": {"en": "Sensors cleaned", "pt": "Sensores limpos",
                             "fr": "Capteurs nettoyés", "pl": "Czujniki wyczyszczone",
                             "de": "Sensoren gereinigt", "it": "Sensori puliti",
@@ -118,6 +124,14 @@ STR: dict[str, dict[str, str]] = {
     "Nivel agua": {"en": "Water level", "pt": "Nível de água", "fr": "Niveau d'eau",
                    "pl": "Poziom wody", "de": "Wasserstand", "it": "Livello dell'acqua",
                    "nl": "Waterniveau", "ca": "Nivell d'aigua"},
+    # succión/agua que informa el robot (sensores de solo lectura, gen. 3xxx/4xxx)
+    "Potencia (robot)": {"en": "Suction (robot)", "pt": "Sucção (robô)", "fr": "Aspiration (robot)",
+                         "pl": "Ssanie (robot)", "de": "Saugleistung (Roboter)",
+                         "it": "Aspirazione (robot)", "nl": "Zuigkracht (robot)",
+                         "ca": "Succió (robot)"},
+    "Agua (robot)": {"en": "Water (robot)", "pt": "Água (robô)", "fr": "Eau (robot)",
+                     "pl": "Woda (robot)", "de": "Wasser (Roboter)", "it": "Acqua (robot)",
+                     "nl": "Water (robot)", "ca": "Aigua (robot)"},
     "Vibración mopa": {"en": "Mop vibration", "pt": "Vibração da mopa",
                         "fr": "Vibration de la serpillière", "pl": "Wibracja mopa",
                         "de": "Wischtuch-Vibration", "it": "Vibrazione del panno",
@@ -134,10 +148,16 @@ STR: dict[str, dict[str, str]] = {
     #   salvo "Máx" -- usado solo en el backend legacy, ver FAN_LABELS_LEGACY en mqtt_bridge.py) —
     "Máx": {"en": "Max", "pt": "Máx", "fr": "Max", "pl": "Maks", "de": "Max", "it": "Max",
             "nl": "Max", "ca": "Màx"},
+    "Sin succión": {"en": "No suction", "pt": "Sem sucção", "fr": "Sans aspiration", "pl": "Bez ssania",
+                    "de": "Ohne Saugen", "it": "Senza aspirazione", "nl": "Zonder zuigen", "ca": "Sense succió"},
     "Limpiar toda la casa": {"en": "Clean the whole house", "pt": "Limpar a casa toda",
                              "fr": "Nettoyer toute la maison", "pl": "Posprzątaj cały dom",
                              "de": "Ganzes Haus reinigen", "it": "Pulisci tutta la casa",
                              "nl": "Hele huis schoonmaken", "ca": "Netejar tota la casa"},
+    "Limpiar lo que toca": {"en": "Clean what's due", "pt": "Limpar o que está em falta",
+                            "fr": "Nettoyer ce qui est à faire", "pl": "Posprzątaj zaległe",
+                            "de": "Fällige Räume reinigen", "it": "Pulisci ciò che serve",
+                            "nl": "Schoonmaken wat aan de beurt is", "ca": "Netejar el que toca"},
     "Silencio": {"en": "Quiet", "pt": "Silêncio", "fr": "Silence", "pl": "Cichy", "de": "Leise",
                  "it": "Silenzioso", "nl": "Stil", "ca": "Silenci"},
     "Distancia total recorrida": {"en": "Total distance driven", "pt": "Distância total percorrida",
@@ -316,6 +336,15 @@ STR: dict[str, dict[str, str]] = {
         "it": "Pulisci i sensori anticollisione e riprova",
         "nl": "Maak de antibotssensoren schoon en probeer opnieuw",
         "ca": "Neteja els sensors anticol·lisió i torna-ho a provar"},
+    "No pudo llegar al destino: elige un punto accesible": {
+        "en": "Couldn't reach the destination: pick a reachable spot",
+        "pt": "Não conseguiu chegar ao destino: escolhe um ponto acessível",
+        "fr": "Destination non atteinte : choisissez un point accessible",
+        "pl": "Nie udało się dotrzeć do celu: wybierz dostępny punkt",
+        "de": "Ziel nicht erreicht: Wähle einen erreichbaren Punkt",
+        "it": "Destinazione non raggiunta: scegli un punto accessibile",
+        "nl": "Bestemming niet bereikt: kies een bereikbaar punt",
+        "ca": "No ha pogut arribar a la destinació: tria un punt accessible"},
     "Reubicación fallida: elige un recorrido más corto": {
         "en": "Relocation failed: pick a shorter route", "pt": "Reposicionamento falhado: escolhe um percurso mais curto",
         "fr": "Repositionnement échoué : choisissez un trajet plus court",
@@ -531,6 +560,21 @@ STR: dict[str, dict[str, str]] = {
 
     # — aviso de conexión MQTT perdida (persistent_notification en HA; ver
     # MqttBridge.ha_notify_provider / app.py) —
+    # — limpieza programada que se deja habitaciones (persistent_notification; app.py:_notify_skipped) —
+    "Clean Assistant: habitaciones sin limpiar": {
+        "en": "Clean Assistant: rooms not cleaned", "pt": "Clean Assistant: divisões por limpar",
+        "fr": "Clean Assistant : pièces non nettoyées", "pl": "Clean Assistant: nieposprzątane pomieszczenia",
+        "de": "Clean Assistant: nicht gereinigte Räume", "it": "Clean Assistant: stanze non pulite",
+        "nl": "Clean Assistant: kamers niet schoongemaakt", "ca": "Clean Assistant: habitacions sense netejar"},
+    "«{name}» ha terminado sin limpiar: {rooms}. ¿Había alguna puerta cerrada?": {
+        "en": "\"{name}\" finished without cleaning: {rooms}. Was a door closed?",
+        "pt": "«{name}» terminou sem limpar: {rooms}. Havia alguma porta fechada?",
+        "fr": "« {name} » s'est terminé sans nettoyer : {rooms}. Une porte était-elle fermée ?",
+        "pl": "„{name}” zakończono bez sprzątania: {rooms}. Czy jakieś drzwi były zamknięte?",
+        "de": "„{name}“ wurde beendet, ohne zu reinigen: {rooms}. War eine Tür geschlossen?",
+        "it": "«{name}» è terminata senza pulire: {rooms}. C'era una porta chiusa?",
+        "nl": "“{name}” is klaar zonder schoon te maken: {rooms}. Was er een deur dicht?",
+        "ca": "«{name}» ha acabat sense netejar: {rooms}. Hi havia alguna porta tancada?"},
     "Clean Assistant: conexión MQTT perdida": {
         "en": "Clean Assistant: MQTT connection lost",
         "pt": "Clean Assistant: ligação MQTT perdida",

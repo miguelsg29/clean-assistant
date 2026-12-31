@@ -4,13 +4,23 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 
 
+# avisos sin importancia fuera de esos rangos: 2006 lo manda un 8090 un segundo al arrancarlo con su botón
+# fuera de la base, y sigue como si nada; 2008, al limpiar un punto
+NOTICE_FAULTS = {2006, 2008}
+
+
+def is_notice(code: int) -> bool:
+    """faultCode normal del funcionamiento (estación y arranque): ni error ni aviso para el usuario."""
+    return 2100 <= code <= 2199 or code in NOTICE_FAULTS
+
+
 def _is_error_fault(fault) -> bool:
-    """faultCode fuera de los avisos de estación (21xx) y consumibles (5xx)."""
+    """faultCode fuera de los avisos normales (ver is_notice) y consumibles (5xx)."""
     try:
         f = int(fault)
     except (TypeError, ValueError):
         return False
-    return f != 0 and not (2100 <= f <= 2199) and not (500 <= f <= 599)
+    return f != 0 and not is_notice(f) and not (500 <= f <= 599)
 
 
 # faultCode -> mensaje entendible (en español; el frontend los traduce por su texto). Lista
@@ -30,6 +40,7 @@ WARN_MESSAGES = {
     510: "Parachoques atascado o bloqueado",
     511: "No pudo llegar a la base: quita obstáculos alrededor",
     512: "Error al volver a la base",
+    513: "No pudo llegar al destino: elige un punto accesible",   # EXCEPTION_NAVIGATE_FAILED (4090)
     514: "Atascado: colócalo en la base de carga",
     515: "Base bloqueada: retira los obstáculos de alrededor",
     516: "Temperatura fuera de rango: espera a que se normalice",
@@ -80,6 +91,16 @@ def _warn_message(fault):
         return None
 
 
+# modelos cuyo `battary` va de 100 (agotada) a 200 (llena), en vez de 0-200. Medido en el 3890 Ultra:
+# con la escala 0-200 se apagaba al «50 %» y avisaba de batería baja (502) al «56 %» (#66)
+BATTERY_FROM_100 = ("CECOTECCRL20S-2001",)
+
+
+def battery_pct(raw: int, project_type: str | None = None) -> int:
+    pct = raw - 100 if project_type in BATTERY_FROM_100 else int(raw / 2)
+    return max(0, min(100, pct))
+
+
 @dataclass
 class RobotState:
     online: bool = False
@@ -95,8 +116,13 @@ class RobotState:
     work_mode: int | None = None      # workMode crudo (45 = modo automático de mapa nuevo)
     map_head_id: int | None = None
     map_name: str | None = None
+    reported_fan: int | None = None   # campo 8 (cleanPreference) del status: lo que el robot dice
+                                      # de la succión (escala del robot, 0-3)
+    reported_water: int | None = None # campo 12 (waterLevel) del status, si lo trae
     # ajustes reflejados (lo que sabemos del robot)
-    quiet: dict | None = None       # {is_open, begin_time, end_time}
+    quiet: dict | None = None       # {is_open, begin_time, end_time}: la primera franja
+    quiet_list: list | None = None  # todas las franjas (la app oficial permite varias)
+    voice_type: int | None = None   # voz/idioma elegido (setVoiceType)
     voice: dict | None = None       # {voiceMode, volume}
     consumables: dict | None = None
     auto_upgrade: int | None = None
@@ -107,38 +133,51 @@ class RobotState:
     persistent_map: bool | None = None
     wifi: dict | None = None          # {ssid, ip}
 
-    def update_from_report(self, data: dict[str, Any]) -> "RobotState":
-        """Actualiza desde el `data` de un report_data."""
+    def update_from_report(self, data: dict[str, Any], project_type: str | None = None) -> "RobotState":
+        """Actualiza desde el `data` de un report_data. El modelo decide la escala de la batería."""
         self.online = True
-        mode = data.get("workMode")
-        charge = data.get("chargeStatus")
-        fault = data.get("faultCode")
-        self.charging = charge == 1
-        self.fault = fault
-        self.warning = _warn_message(fault)
+        # algunos mensajes traen solo parte del estado (p. ej. sin chargeStatus o sin workMode): lo
+        # que no viene se conserva. Si no, el estado saltaba de «limpiando»/«en la base» a
+        # «inactivo» cada pocos segundos (3890 Ultra en Cloud + Local, #30)
+        if "workMode" not in data and "chargeStatus" not in data:
+            return self._update_rest(data, project_type)
+        mode = data["workMode"] if "workMode" in data else self.work_mode
+        if "chargeStatus" in data:
+            self.charging = data["chargeStatus"] == 1
+        charge = 1 if self.charging else 0
+        if "faultCode" in data:
+            self.fault = data["faultCode"]
+            self.warning = _warn_message(self.fault)
+        fault = self.fault
         self.work_mode = mode
 
         if charge == 1:
             st = "docked"
-        elif mode in (5, 47):   # 47: el 6090 vuelve a la base tras mapear (issue #10, @SitoSt)
+        elif mode in (5, 47, 32, 27, 38, 12):   # 47: el 6090 vuelve a la base tras mapear (issue #10, @SitoSt);
+            # 32/27/38/12: vuelve tras una zona, bordes, fregado o puntos (misma tabla que los Conga 4xxx)
             st = "returning"
-        elif mode == 37:
+        elif mode in (37, 4, 31, 26, 9):   # 4: pausa con el botón físico en el 3890 (#14, @nmantonio);
+            # 31/26/9: zona, bordes y puntos en pausa
             st = "paused"
         elif mode == 45:
             # modo automático de mapa nuevo: usa el MISMO workMode para mapear y para la
             # primera limpieza. Si ya está sobre una habitación, está limpiando; si no, mapeando.
             st = "cleaning" if data.get("cleaning_roomId", self.cleaning_room) else "mapping"
-        elif mode in (36, 10, 2, 1):   # 10: el 6090 lo usa a mitad de limpieza (issue #9, @Nitrosito)
+        elif mode in (36, 10, 2, 1, 30, 25, 20, 7):   # 10: el 6090 lo usa a mitad de limpieza (issue #9,
+            # @Nitrosito); 30/25/20/7: zona, bordes, espiral y puntos
             st = "cleaning"
         else:
             st = "idle"
         if _is_error_fault(fault):
             st = "error"
         self.state = st
+        return self._update_rest(data, project_type)
 
+    def _update_rest(self, data: dict[str, Any], project_type: str | None = None) -> "RobotState":
+        self.online = True
         bat = data.get("battary")
         if isinstance(bat, int):
-            self.battery = int(bat / 2)           # escala 0-200 -> 0-100
+            self.battery = battery_pct(bat, project_type)
         cs = data.get("cleanSize")                # cleanSize viene en centésimas de m² (1506 = 15,06 m²)
         if cs is not None:
             self.area = round(cs / 100.0, 2)

@@ -12,7 +12,8 @@ decodificador probado del repo de documentación (decodificar_mapa.py).
 from __future__ import annotations
 import base64
 import struct
-import zlib
+
+from .safezlib import inflate
 
 GRID_W = 800
 GRID_H = 800
@@ -34,7 +35,7 @@ def _extract_zlib(frame: bytes) -> bytes:
     pos = frame.find(b"\x78\x9c")
     if pos < 0:
         raise ValueError("frame de mapa sin firma zlib (78 9c)")
-    return zlib.decompress(frame[pos:])
+    return inflate(frame[pos:])      # con tope (ver safezlib.py)
 
 
 def _f32(chunk, p):
@@ -98,6 +99,30 @@ def _parse_robot(chunk) -> dict:
     return {"x": v.get(3), "y": v.get(4), "angle": v.get(5)}
 
 
+def _parse_path(chunk: bytes) -> list:
+    """Campo 6: recorrido del robot (si el modelo lo manda). Puntos {…, x, y} con dos float32
+    seguidos, en metros. Lo que no cuadre se ignora: el mapa vale igual sin él."""
+    pts, p = [], 0
+    try:
+        while p < len(chunk):
+            tag, p = _read_varint(chunk, p)
+            wt = tag & 7
+            if wt == 2:
+                n, p = _read_varint(chunk, p)
+                v = _floats_by_subfield(chunk[p:p + n])
+                p += n
+                xy = [v[k] for k in sorted(v) if isinstance(v[k], float)][:2]
+                if len(xy) == 2 and all(abs(c) < 500 for c in xy):
+                    pts.append(xy)
+            elif wt == 0:
+                _, p = _read_varint(chunk, p)
+            else:
+                p += {1: 8, 5: 4}[wt]
+    except (IndexError, KeyError, struct.error):
+        pass
+    return pts
+
+
 def _parse_protobuf(pb: bytes) -> dict:
     """Extrae rejilla (4), habitaciones (12), nombre (5), params (3) y pose (7)."""
     pos = 0
@@ -109,6 +134,7 @@ def _parse_protobuf(pb: bytes) -> dict:
     robot = None
     zones = []
     house = None
+    path = path_raw = None
     while pos < len(pb):
         try:
             tag, pos = _read_varint(pb, pos)
@@ -158,6 +184,8 @@ def _parse_protobuf(pb: bytes) -> dict:
                 rooms.append((rid, name, rtype, material))
             elif fn == 3:                                 # params (origen, resolución)
                 params = _parse_params(chunk)
+            elif fn == 6:                                 # recorrido (por confirmar)
+                path, path_raw = _parse_path(chunk), chunk
             elif fn == 7:                                 # base de carga (estática)
                 pose = _parse_pose(chunk)
             elif fn == 8:                                 # robot vivo (se mueve al limpiar)
@@ -186,7 +214,7 @@ def _parse_protobuf(pb: bytes) -> dict:
             break
     return {"grid": grid, "rooms": rooms, "map_name": map_name,
             "params": params, "pose": pose, "robot": robot, "zones": zones,
-            "house": house}
+            "house": house, "path": path, "path_raw": path_raw}
 
 
 def _parse_house(chunk: bytes) -> dict:
@@ -295,12 +323,40 @@ def _parse_zone(chunk: bytes) -> dict:
 
 def decode_map(frame: bytes) -> dict:
     """Frame binario crudo -> mapa estructurado para el frontend."""
-    return build_map(_parse_protobuf(_extract_zlib(frame)))
+    info = _parse_protobuf(_extract_zlib(frame))
+    m = build_map(info)
+    m["path"], m["path_raw"] = info["path"], info["path_raw"]      # los retira RealRobot._use_path
+    return m
 
 
 # al limpiar, el firmware marca lo ya limpiado de cada habitación como un segmento sin nombre con
 # id + 50 (Dormitorio 10 -> 60, Baño 11 -> 61...): esas celdas siguen siendo de su habitación
 CLEANED_OFFSET = 50
+FIRST_ROOM = 10          # los ids de habitación van de 10 a 59; de 60 en adelante, lo ya limpiado
+
+
+def _placeholder(rid, names: dict) -> bool:
+    """¿Es una habitación de verdad que el robot tiene SIN nombre? Un mapa recién hecho puede traerlas
+    así, y si se descartan el usuario ve las zonas de color pero no puede ni elegirlas ni nombrarlas
+    (#52). Vale si el mapa la declara (campo 12) o si ninguna del mapa tiene nombre."""
+    if names.get(rid) or not FIRST_ROOM <= rid < FIRST_ROOM + CLEANED_OFFSET:
+        return False
+    return rid in names or not any(names.values())
+
+
+def making_map(state) -> bool:
+    """El robot está creando un mapa, o tiene uno temporal sin guardar."""
+    return bool(state.pending_map or state.state == "mapping" or state.work_mode == 45)
+
+
+def hide_placeholders(m: dict, state) -> dict:
+    """Mientras el robot crea un mapa (o tiene uno temporal sin guardar), sus zonas sin nombre
+    cambian a cada momento: no se ofrecen como habitaciones. En un mapa guardado, sí."""
+    if making_map(state):
+        for r in m["rooms"]:
+            if r.get("placeholder"):
+                r["named"] = r["placeholder"] = False
+    return m
 
 
 def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
@@ -351,7 +407,8 @@ def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
     # centro y caja de cada habitación con nombre contando también su parte ya limpiada; si no, la
     # etiqueta se desplaza (y descentra) a medida que el robot limpia
     acc = dict(rp)
-    for rid in names:
+    for rid in {r for r in names if names[r]} | {r for r in range(FIRST_ROOM, FIRST_ROOM + CLEANED_OFFSET)
+                                                 if _placeholder(r, names)}:
         c = rp.get(rid + CLEANED_OFFSET)
         if c is None or (rid + CLEANED_OFFSET) in names:
             continue
@@ -369,7 +426,9 @@ def build_map(info: dict, W: int = GRID_W, H: int = GRID_H) -> dict:
             "name": names.get(rid) or f"Habitación {rid}",
             # named=False -> segmento temporal que el firmware crea al limpiar (sin
             # nombre en el mapa): se pinta el suelo pero NO se lista como habitación.
-            "named": bool(names.get(rid)),
+            # placeholder=True -> habitación real sin nombre: se lista como «Habitación N».
+            "named": bool(names.get(rid)) or _placeholder(rid, names),
+            "placeholder": _placeholder(rid, names),
             "type": mt[1] if mt else None,        # roomTypeId (categoría)
             # roomMaterialId (tipo de suelo) 1..4; fuera de rango -> None (sin definir)
             "material": (mt[2] if mt and mt[2] in (1, 2, 3, 4) else None),

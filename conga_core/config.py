@@ -3,7 +3,10 @@ from __future__ import annotations
 import base64
 import json
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
+
+from . import jsonstore
 
 # GUID mágico del handshake WebSocket (RFC 6455) que usa el firmware del robot.
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -40,6 +43,27 @@ def make_synthetic_jwt(did, factory_id) -> str:
     return f"{h}.{p}.SYNTHETIC0SIGNATURE0NO0VALIDATION0NEEDED000000000000000000000"
 
 
+# valores de relleno (.env.example, add-on y los de ejemplo de abajo): no identifican a ningún robot
+_PLACEHOLDER_SNS = {"0", "500400000000", "PON_AQUI_EL_SN_DE_TU_ROBOT"}
+_PLACEHOLDER_MACS = {"00:00:00:00:00:00", "12:34:56:78:9a:bc"}
+
+
+def real_sn(value) -> str:
+    """El SN si es de un robot de verdad; "" si falta o es uno de los de relleno."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    sn = str(value).strip()
+    return "" if sn in _PLACEHOLDER_SNS else sn
+
+
+def real_mac(value) -> str:
+    """La MAC normalizada (aa:bb:cc:dd:ee:ff) si es válida y real; "" si no."""
+    mac = str(value or "").strip().lower().replace("-", ":")
+    if mac in _PLACEHOLDER_MACS or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+        return ""
+    return mac
+
+
 @dataclass
 class RobotConfig:
     """Identificadores de TU Conga (salen del login capturado con el MITM) y
@@ -59,6 +83,12 @@ class RobotConfig:
     cloud_ip: str = "43.158.121.228"          # IP real de tcp-cecotec.3irobotix.net
     cloud_host: str = "tcp-cecotec.3irobotix.net"
     cloud_port: int = 9090
+    # carpeta de los datos de ESTE robot (identity.json, oneoff_orders.json)
+    data_dir: str = field(default_factory=lambda: os.environ.get("DATA_DIR", "."))
+
+    @property
+    def identity_path(self) -> str:
+        return os.path.join(self.data_dir, "identity.json")
 
     @property
     def jwt(self) -> str:
@@ -70,7 +100,9 @@ class RobotConfig:
         return self.did not in (0, 123456)
 
     @classmethod
-    def from_env(cls, path: str = ".env") -> "RobotConfig":
+    def from_env(cls, path: str = ".env", *, data_dir: str | None = None) -> "RobotConfig":
+        """`data_dir`: carpeta de la que sale la identidad guardada (por defecto, DATA_DIR). Lo que esa
+        identidad no traiga se rellena con el entorno, que describe al robot principal."""
         e = load_env(path)
         cfg = cls(
             did=int(e("ROBOT_DID", "123456")),
@@ -88,7 +120,20 @@ class RobotConfig:
             cloud_host=e("CLOUD_HOST", "tcp-cecotec.3irobotix.net"),
             cloud_port=int(e("CLOUD_PORT", "9090")),
         )
-        cfg.apply_identity(load_identity())   # identidad capturada de la nube (si existe) manda
+        if data_dir is not None:
+            cfg.data_dir = data_dir
+        cfg.apply_identity(load_identity(cfg.identity_path))   # identidad capturada de la nube (si existe) manda
+        return cfg
+
+    @classmethod
+    def for_secondary(cls, ident: dict, data_dir: str, main: "RobotConfig") -> "RobotConfig":
+        """Un robot que no es el principal (#48). Quién es sale SOLO de `ident`, su identity.json: el entorno
+        describe al principal, y con sus IDs o su JWT este robot recibiría la identidad de otro. Del
+        principal toma lo que es del servidor: puerto, certificados y nube."""
+        cfg = cls(did=0, userid=0, sn="", mac="", data_dir=data_dir, listen_port=main.listen_port,
+                  cert_path=main.cert_path, key_path=main.key_path, cloud_ip=main.cloud_ip,
+                  cloud_host=main.cloud_host, cloud_port=main.cloud_port)
+        cfg.apply_identity(ident)
         return cfg
 
     def apply_identity(self, ident: dict):
@@ -109,16 +154,8 @@ IDENTITY_PATH = os.path.join(os.environ.get("DATA_DIR", "."), "identity.json")
 
 
 def load_identity(path: str = IDENTITY_PATH) -> dict:
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    return jsonstore.load(path, {})
 
 
 def save_identity(ident: dict, path: str = IDENTITY_PATH):
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(ident, f, ensure_ascii=False, indent=1)
-    except Exception:
-        pass
+    jsonstore.save(path, ident, indent=1)

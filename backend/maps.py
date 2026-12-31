@@ -6,8 +6,8 @@ Clean Assistant los RECUERDA aquí (maps.json) para poder listarlos y cambiar en
 que ya haya visto (selectMapPlan). `alias` = nombre personalizado en Clean Assistant.
 """
 from __future__ import annotations
-import json
-import os
+
+from conga_core import jsonstore
 
 
 class MapStore:
@@ -15,26 +15,35 @@ class MapStore:
         self.path = path
         self.maps: list[dict] = []       # {id, name, house, alias}
         self.deleted: set = set()        # ids borrados (para no re-adoptarlos durante transiciones)
+        # último mapa GUARDADO que se vio activo (no uno temporal). None = no consta; 0 = el usuario
+        # ha reiniciado el mapa y el robot no tiene ninguno
+        self.saved: int | None = None
         self._load()
 
     def _load(self):
-        if os.path.exists(self.path):
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    data = json.load(f)
-                self.maps = data.get("maps", [])
-                self.deleted = set(data.get("deleted", []))
-            except Exception:
-                self.maps = []
-                self.deleted = set()
+        data = jsonstore.load(self.path, {})
+        self.maps = data.get("maps") or []
+        self.deleted = set(data.get("deleted") or [])
+        self.saved = data.get("saved")
 
     def _save(self):
-        try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"maps": self.maps, "deleted": list(self.deleted)},
-                          f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
+        jsonstore.save(self.path, {"maps": self.maps, "deleted": list(self.deleted), "saved": self.saved},
+                       indent=1)
+
+    def note_saved(self, mid):
+        """El mapa guardado `mid` está activo (0 = el robot ya no tiene ninguno)."""
+        if mid != self.saved:
+            self.saved = mid
+            self._save()
+
+    def saved_map(self) -> dict | None:
+        """El último mapa guardado, o None si no se sabe cuál es. Con un maps.json anterior a este
+        dato solo se deduce si no hay duda (un único mapa; el id 0 es el de los temporales)."""
+        if self.saved == 0:
+            return None
+        known = [m for m in self.maps if m["id"]]
+        m = next((x for x in known if x["id"] == self.saved), None)
+        return m or (known[0] if len(known) == 1 else None)
 
     def record(self, house: dict) -> bool:
         """Registra la casa actual y sus mapas (campo 17 del mapa). True si cambió algo."""
