@@ -83,6 +83,7 @@ class RobotContext:
     # seguimiento de un mapeo nuevo en curso: al volver a la base tras mapear -> setSaveMap
     new_map: dict = field(default_factory=lambda: {"pending": False, "moved": False})
     cached_map: Any = None          # mapa leído del disco al arrancar, hasta que el robot mande el suyo
+    map_changed: float = 0.0        # último cambio del mapa aún sin mirar para el historial (0 = ninguno)
     last_active_id: Any = None      # último mapa activo difundido (para no reenviar en cada frame)
     last_disc_sig: Any = None       # habitaciones del último descubrimiento MQTT publicado (ver on_map)
     session: Optional[dict] = None  # sesión de limpieza en curso (para el historial)

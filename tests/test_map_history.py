@@ -218,36 +218,59 @@ class MapHistoryTests(unittest.TestCase):
     def count(self):
         return len(self.history.listing()["versions"])
 
+    def settle(self, backend):
+        with patch.object(backend.time, "time", return_value=backend.ctx.map_changed + backend.ARCHIVE_S):
+            backend._archive_step()
+
+    def save_and_settle(self, backend):
+        backend._save_map()
+        self.settle(backend)
+
+    def test_app_waits_for_the_complete_map_after_connecting(self):
+        backend, robot = self.app_with()
+        zone = {"kind": "nogo", "type": 200, "name": "", "points": [[0, 0]], "points_m": [[0, 0]]}
+        for zones in ([], [zone]):                   # sin sus zonas y, medio segundo después, completo
+            robot.map = dict(example(), stored_zones=zones)
+            backend._save_map()
+            backend._archive_step()
+        self.assertEqual(self.count(), 0)
+        self.settle(backend)
+        backend._archive_step()
+        self.assertEqual(self.count(), 1)
+        entry = self.history.listing()["versions"][0]
+        self.assertEqual(self.history.get(42, entry["version"])["map"]["stored_zones"], [zone])
+
     def test_app_archives_the_saved_map_but_not_the_cached_or_temporary_one(self):
         backend, robot = self.app_with()
-        backend._save_map()
+        self.save_and_settle(backend)
         self.assertEqual(self.count(), 1)
         robot.map = backend.ctx.cached_map = backend._load_map()    # como al arrancar
         robot.map["name"] = "Editado antes de que el robot mande el suyo"
-        backend._save_map()
+        self.save_and_settle(backend)
         self.assertEqual(self.count(), 1)
         self.assertEqual(backend._load_map()["name"], robot.map["name"])   # la caché sí se guarda
         for field, value in (("pending_map", True), ("state", "mapping"), ("work_mode", 45)):
             with patch.object(robot.state, field, value):
                 robot.map = example(name="Temporal")
-                backend._save_map()
+                self.save_and_settle(backend)
         self.assertEqual(self.count(), 1)
-        backend._save_map()
+        self.save_and_settle(backend)
         self.assertEqual(self.count(), 2)
 
     def test_app_waits_for_the_end_of_a_cleaning(self):
         backend, robot = self.app_with()
-        backend._save_map()
+        self.save_and_settle(backend)
         backend.ctx.session = {"start": 0, "last_active": 0, "rooms": [], "area": 0, "time": 0, "type": "manual"}
         for state in ("cleaning", "paused", "returning"):
             robot.state.state = state
             for cell in range(1, 6):
                 robot.map = example(cells=bytes([13, 13, cell, 255]))
-                backend._save_map()
+                self.save_and_settle(backend)
         self.assertEqual(self.count(), 1)
         robot.state.state = "docked"
         with patch.object(backend, "_finish_session", return_value=None):
             backend._track_session()
+        self.settle(backend)
         self.assertEqual(self.count(), 2)
 
     def test_app_reports_a_full_disk_once_and_recovers(self):

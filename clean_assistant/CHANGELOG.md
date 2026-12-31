@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.1
+- **Historial de planos: ya no se guarda cada plano dos veces.** Al conectarse, el robot manda el plano sin las zonas
+  prohibidas y enseguida otra vez, completo; se guardaban los dos.
+
 ## 0.43.0
 Dos aportaciones de @D4n1984:
 

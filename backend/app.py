@@ -338,7 +338,17 @@ def _save_map():
     if not m:
         return
     jsonstore.save(ctx.map_cache_path, m)
-    _archive_map()
+    ctx.map_changed = time.time()
+
+
+ARCHIVE_S = 15          # al conectarse, el robot manda el mapa sin sus zonas y enseguida otra vez, completo
+
+
+def _archive_step():
+    """Guarda el plano en el historial cuando lleva un rato sin cambiar."""
+    if ctx.map_changed and time.time() - ctx.map_changed >= ARCHIVE_S:
+        ctx.map_changed = 0.0
+        _archive_map()
 
 
 def _archive_map():
@@ -561,7 +571,7 @@ def _track_session():
             if entry and entry["type"] == "programada":
                 _notify_skipped(entry)
             ctx.session = None
-            _archive_map()
+            ctx.map_changed = time.time()        # durante la limpieza no se ha guardado
             return entry
     return None
 
@@ -1267,6 +1277,7 @@ async def _loop():
             await _step("horarios", _run_due_schedules_legacy)
         await _step("copias", _backup_step)
         await _step("zonas", _restore_areas_step)
+        await _step("planos", _archive_step)
 
 
 async def _run_due_schedules_legacy():
@@ -1553,7 +1564,7 @@ async def lifespan(app: FastAPI):
         c.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.43.0", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.43.1", lifespan=lifespan)
 
 if MULTI:
     from backend.robot_path import RobotPath
