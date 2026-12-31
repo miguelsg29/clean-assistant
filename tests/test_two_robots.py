@@ -297,6 +297,7 @@ def from_thread(fn):
 
 
 a.robot.state.map_head_id, b.robot.state.map_head_id = 5, 6
+a.zones.zones[0]["mapid"], b.zones.zones[0]["mapid"] = 5, 6        # se crearon antes de conocer el mapa
 b.ui_prefs["resend_before_clean"] = b.ui_prefs["resend_restrictions_before_clean"] = True
 ra.got.clear(), rb.got.clear()
 for c, letter, head, rot, lang in ((a, "A", 5, 0, "es"), (b, "B", 6, 3, "en")):
