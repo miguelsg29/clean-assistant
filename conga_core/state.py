@@ -4,13 +4,23 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 
 
+# avisos sin importancia fuera de esos rangos: 2006 lo manda un 8090 un segundo al arrancarlo con su botón
+# fuera de la base, y sigue como si nada; 2008, al limpiar un punto
+NOTICE_FAULTS = {2006, 2008}
+
+
+def is_notice(code: int) -> bool:
+    """faultCode normal del funcionamiento (estación y arranque): ni error ni aviso para el usuario."""
+    return 2100 <= code <= 2199 or code in NOTICE_FAULTS
+
+
 def _is_error_fault(fault) -> bool:
-    """faultCode fuera de los avisos de estación (21xx) y consumibles (5xx)."""
+    """faultCode fuera de los avisos normales (ver is_notice) y consumibles (5xx)."""
     try:
         f = int(fault)
     except (TypeError, ValueError):
         return False
-    return f != 0 and not (2100 <= f <= 2199) and not (500 <= f <= 599)
+    return f != 0 and not is_notice(f) and not (500 <= f <= 599)
 
 
 # faultCode -> mensaje entendible (en español; el frontend los traduce por su texto). Lista

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.1
+- **El sonido y el volumen del robot se leen también después de reiniciar Clean Assistant.** Hasta ahora Ajustes podía
+  mostrar otro valor.
+- **Mover el robot con el mando ya no deja en Actividad una limpieza de 0 m²**, ni tampoco una puesta en marcha que se
+  cancela en menos de un minuto.
+- **El código 2006 ya no se muestra como error.** El robot lo manda un segundo al arrancarlo con su botón fuera de la base.
+
 ## 0.42.0
 Lo que tenía la app oficial y aún faltaba en Clean Assistant, todo en **Ajustes**:
 - **Calibrar el robot.** Hay que sacarlo de la base y dejarlo en un suelo plano; al acabar, apágalo y enciéndelo.

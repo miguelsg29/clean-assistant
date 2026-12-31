@@ -20,7 +20,7 @@ from . import commands as cmd
 from . import map as cmap
 from .config import RobotConfig, load_identity, real_mac, real_sn, save_identity
 from .server import RobotServer
-from .state import RobotState, WARN_MESSAGES
+from .state import RobotState, WARN_MESSAGES, is_notice
 
 
 def _now_ms() -> str:
@@ -745,10 +745,13 @@ class RealRobot:
         if self.state.quiet is None and self._diag["quiet"] < 6:
             self._diag["quiet"] += 1
             self.command(cmd.query("get_quiet", uid))
+        # aparte: lo de abajo se guarda en disco y tras un reinicio ya se sabe, pero el sonido no
+        if self.state.voice is None and self._diag.get("voice", 0) < 4:
+            self._diag["voice"] = self._diag.get("voice", 0) + 1
+            self.command(cmd.query("get_voice", uid))
         if self._diag["info"] < 4 and (self.state.auto_upgrade is None
                                        or self.state.collect_freq is None):
             self._diag["info"] += 1
-            self.command(cmd.query("get_voice", uid))
             self.command(cmd.get_pref(16))          # frecuencia de autovaciado
         # una vez por conexión (hasta que conteste): puede haberlas reactivado, ver _keep_ota
         if self._diag.get("ota", 0) < 4:
@@ -953,7 +956,7 @@ class RealRobot:
             code = 0
         if code != self._last_fault_log:
             self._last_fault_log = code
-            if code and not (2100 <= code <= 2199):
+            if code and not is_notice(code):
                 known = WARN_MESSAGES.get(code)
                 if known:
                     self.log(f"  [robot] faultCode={code} ({known})")

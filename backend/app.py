@@ -508,6 +508,8 @@ def _track_session():
         if ctx.session is None:
             if s.state == "returning":                # no iniciar sesión solo por "volviendo"
                 return None
+            if BACKEND_NAME == "new" and s.work_mode == WORKMODE_MANUAL:     # lo mueven con el mando
+                return None
             ts = time.time()
             sched = None if (ts - ctx.clean_trigger["ts"] < 90) else _match_schedule(ts)
             pts, pids = getattr(ctx.robot, "planned_rooms", (0.0, [])) or (0.0, [])
@@ -568,8 +570,9 @@ def _skipped_rooms(ss) -> list:
 
 def _finish_session(ss):
     dur = ss["time"] or max(0, round((time.time() - ss["start"]) / 60))
-    if (ss["area"] or 0) < 0.3 and dur < 1:
-        return None                                   # sin datos útiles (aborto): no registrar
+    # sin datos útiles (aborto): no registrar. El tiempo del robot puede ser aún el de la limpieza anterior
+    if (ss["area"] or 0) < 0.3 and (dur < 1 or ss.get("last_active", time.time()) - ss["start"] < 60):
+        return None
     dt = datetime.datetime.fromtimestamp(ss["start"])
     days = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
     _remember_rooms()                             # refresca la caché con el mapa cargado ahora
@@ -606,13 +609,13 @@ def _finish_session(ss):
 def _track_faults():
     """Registra en el historial un aviso/error nuevo del robot. Devuelve la entrada si
     acaba de aparecer uno. Ignora los avisos de estación (21xx, normales al cargar)."""
-    from conga_core.state import _warn_message
+    from conga_core.state import _warn_message, is_notice
     code = ctx.robot.state.fault or 0
     try:
         code = int(code)
     except (TypeError, ValueError):
         code = 0
-    notable = code and not (2100 <= code <= 2199)     # 5xx consumibles / otros = error
+    notable = code and not is_notice(code)            # 5xx consumibles / otros = error
     cur = code if notable else None
     if cur == ctx.last_fault:
         return None
@@ -1456,7 +1459,7 @@ async def lifespan(app: FastAPI):
         c.mqtt.stop()
 
 
-app = FastAPI(title="Clean Assistant", version="0.42.0", lifespan=lifespan)
+app = FastAPI(title="Clean Assistant", version="0.42.1", lifespan=lifespan)
 
 if MULTI:
     from backend.robot_path import RobotPath
