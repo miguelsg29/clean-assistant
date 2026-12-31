@@ -70,7 +70,6 @@ class MapHistoryTests(unittest.TestCase):
         original = self.path.read_bytes()
         invalid = [{}, example(cells=b""), example(cells=bytes(4)),
                    dict(example(), sample=True), dict(example(), no_map=True),
-                   dict(example(), _cached=True),
                    dict(example(), cells_b64="!!!"), dict(example(), bbox=[0, 0, 3, 3]),
                    dict(example(), map_head_id=43)]
         for data in invalid:
@@ -108,12 +107,12 @@ class MapHistoryTests(unittest.TestCase):
         for index in range(6):
             history.record(42, example(name=f"Name {index}"))
         self.assertEqual(len(history.listing()["versions"]), 3)
-        self.assertEqual(len(list(history.directory.glob("*.json"))), 3)
+        self.assertEqual(len(list(history.directory.glob("*.json.gz"))), 3)
         history.record(43, example())
         history.record(44, example())
         self.assertEqual({v["map_id"] for v in history.listing()["versions"]}, {43, 44})
         self.assertEqual(len(MapHistory(str(self.path)).listing()["versions"]), 2)
-        self.assertEqual(len(list(history.directory.glob("*.json"))), 2)
+        self.assertEqual(len(list(history.directory.glob("*.json.gz"))), 2)
 
     def test_small_index_lazy_startup_and_new_snapshot_only(self):
         self.history.record(42, example())
@@ -129,7 +128,7 @@ class MapHistoryTests(unittest.TestCase):
     def test_index_write_failure_removes_unpublished_snapshot(self):
         self.history.record(42, example())
         original = self.path.read_bytes()
-        snapshots = list(self.history.directory.glob("*.json"))
+        snapshots = list(self.history.directory.glob("*.json.gz"))
 
         def fail_index(path, data):
             if Path(path) == self.path:
@@ -140,7 +139,7 @@ class MapHistoryTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.history.record(42, example(name="Unpublished"))
         self.assertEqual(self.path.read_bytes(), original)
-        self.assertEqual(list(self.history.directory.glob("*.json")), snapshots)
+        self.assertEqual(list(self.history.directory.glob("*.json.gz")), snapshots)
         self.assertEqual(len(self.history.listing()["versions"]), 1)
 
     def test_atomic_write_failure_keeps_disk_and_memory(self):
@@ -168,8 +167,8 @@ class MapHistoryTests(unittest.TestCase):
 
         self.history.record(42, example())
         version = self.history.listing()["versions"][0]["version"]
-        with patch.object(backend, "map_history", self.history), patch.object(
-                backend, "view_settings", {"rot": 1, "flip": 1}):
+        with patch.object(backend.ctx, "map_history", self.history), patch.object(
+                backend.ctx, "view_settings", {"rot": 1, "flip": 1}):
             self.assertEqual(backend.get_map_history()["versions"][0]["map_id"], 42)
             image = backend.preview_map_version(42, version)
             self.assertEqual(image.status_code, 200)
@@ -188,30 +187,79 @@ class MapHistoryTests(unittest.TestCase):
             self.assertEqual(len(routes), 4)
             self.assertTrue(all(r.methods == {"GET"} for r in routes))
 
-    def test_cache_validation_dedup_and_cached_display_exclusion(self):
-        with patch.dict(os.environ, {"DATA_DIR": self.directory.name, "CONGA_MODE": "mock"}):
+    def test_snapshots_are_compressed(self):
+        cells = bytes(13 if (x // 40 + y // 40) % 2 else 14 for y in range(800) for x in range(800))
+        self.history.record(42, dict(example(cells=cells), bbox=[0, 0, 800, 800]))
+        version = self.history.listing()["versions"][0]["version"]
+        path = self.history._snapshot_path(42, version)
+        self.assertEqual(path.read_bytes()[:2], b"\x1f\x8b")
+        self.assertLess(path.stat().st_size, 40_000)            # 850 kB sin comprimir
+        self.assertEqual(base64.b64decode(self.history.get(42, version)["map"]["cells_b64"]), cells)
+        path.write_bytes(path.read_bytes()[:200])               # archivo cortado a medias
+        self.assertIsNone(self.history.get(42, version))
+        path.write_bytes(b"no es gzip")
+        self.assertIsNone(self.history.get(42, version))
+
+    def app_with(self, state="docked", **state_extra):
+        with patch.dict(os.environ, {"DATA_DIR": self.directory.name, "CONGA_MODE": "mock", "MQTT_HOST": ""}):
             from backend import app as backend
-        cache = Path(self.directory.name) / "map_cache.json"
+        fields = dict(map_head_id=42, state=state, pending_map=False, work_mode=0)
         robot = types.SimpleNamespace(map=example(), map_empty=False,
-                                      state=types.SimpleNamespace(map_head_id=42))
-        with patch.object(backend, "robot", robot), patch.object(backend, "map_history", self.history), \
-                patch.object(backend, "MAP_CACHE", str(cache)), \
-                patch.object(backend, "_last_saved_map_id", None):
-            backend._save_map()
-            self.assertEqual(json.loads(cache.read_text())["map_head_id"], 42)
-            with patch.object(backend, "atomic_json", wraps=atomic_json) as writes:
-                robot.map["robot"]["x"] = 1
+                                      state=types.SimpleNamespace(**dict(fields, **state_extra)))
+        cache = Path(self.directory.name) / "cache"
+        cache.mkdir(exist_ok=True)
+        for name, value in (("robot", robot), ("map_history", self.history), ("session", None),
+                            ("cached_map", None), ("data_dir", str(cache))):
+            patcher = patch.object(backend.ctx, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return backend, robot
+
+    def count(self):
+        return len(self.history.listing()["versions"])
+
+    def test_app_archives_the_saved_map_but_not_the_cached_or_temporary_one(self):
+        backend, robot = self.app_with()
+        backend._save_map()
+        self.assertEqual(self.count(), 1)
+        robot.map = backend.ctx.cached_map = backend._load_map()    # como al arrancar
+        robot.map["name"] = "Editado antes de que el robot mande el suyo"
+        backend._save_map()
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(backend._load_map()["name"], robot.map["name"])   # la caché sí se guarda
+        for field, value in (("pending_map", True), ("state", "mapping"), ("work_mode", 45)):
+            with patch.object(robot.state, field, value):
+                robot.map = example(name="Temporal")
                 backend._save_map()
-            self.assertEqual(writes.call_count, 0)
-            loaded = backend._load_map()
-            robot.map = dict(loaded, _cached=True)
-            robot.map["name"] = "Cached display edit"
-            backend._save_map()
-            self.assertEqual(len(self.history.listing()["versions"]), 1)
-            self.assertEqual(json.loads(cache.read_text())["name"], "Home")
-            cache.write_text("{broken")
-            self.assertIsNone(backend._load_map())
-            self.assertEqual(len(self.history.listing()["versions"]), 1)
+        self.assertEqual(self.count(), 1)
+        backend._save_map()
+        self.assertEqual(self.count(), 2)
+
+    def test_app_waits_for_the_end_of_a_cleaning(self):
+        backend, robot = self.app_with()
+        backend._save_map()
+        backend.ctx.session = {"start": 0, "last_active": 0, "rooms": [], "area": 0, "time": 0, "type": "manual"}
+        for state in ("cleaning", "paused", "returning"):
+            robot.state.state = state
+            for cell in range(1, 6):
+                robot.map = example(cells=bytes([13, 13, cell, 255]))
+                backend._save_map()
+        self.assertEqual(self.count(), 1)
+        robot.state.state = "docked"
+        with patch.object(backend, "_finish_session", return_value=None):
+            backend._track_session()
+        self.assertEqual(self.count(), 2)
+
+    def test_app_reports_a_full_disk_once_and_recovers(self):
+        backend, robot = self.app_with()
+        with patch("builtins.print") as out, patch("backend.map_history.atomic_json", side_effect=OSError("lleno")):
+            backend._archive_map()
+            backend._archive_map()
+        self.assertEqual(out.call_count, 1)
+        self.assertIn("[historial de planos]", out.call_args[0][0])
+        backend._archive_map()
+        self.assertEqual(self.count(), 1)
+        self.assertFalse(self.history.failed)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,6 @@
 
 # Clean Assistant
 
-En **Ajustes → Mapas de la casa → Historial de planos** puedes ver y descargar versiones anteriores, aunque el robot pierda el mapa activo. Se conservan hasta diez versiones por mapa para un máximo de veinte mapas. El JSON contiene el plano decodificado para consultarlo fuera del robot. Para navegar, el robot sigue necesitando su mapa nativo.
-
 Aplicación **local y sin nube** para gestionar el robot aspirador **Cecotec Conga
 8090 Ultra** — y otros modelos Conga de la misma plataforma **3irobotix** (**4690 / 6090 /
 7090 / 9090 / 3890** confirmados por usuarios), los Conga sobre Tuya como el **8290**
@@ -16,8 +14,8 @@ neerlandés, catalán y polaco). En la línea de Valetudo/Congatudo, pero para l
 > **Compatibilidad de modelos:** estos Conga usan la plataforma **3irobotix**. Algunos
 > modelos nuevos (p. ej. la línea **8290 / Immortal**) son **Tuya**: los soporta un nuevo
 > **backend `tuya` experimental** (aún sin mapa) — ver [Conga sobre Tuya](#conga-sobre-tuya-8290--backend-tuya-experimental).
-> Los Conga antiguos (**3090 / 3490 / 4090**) usan otro protocolo de 3irobotix: los soporta un
-> **backend `legacy` experimental** — ver [Conga antiguos](#conga-antiguos-3090--3490--4090--backend-legacy-experimental).
+> Los Conga antiguos (**3090 / 3490 / 4090 / 5090**) usan otro protocolo de 3irobotix: los soporta un
+> **backend `legacy` experimental** — ver [Conga antiguos](#conga-antiguos-3090--3490--4090--5090--backend-legacy-experimental).
 > **Rowenta X-plorer Serie 80** (plataforma RobEye de RobArt): **backend `robeye` experimental** —
 > ver [Rowenta X-plorer Serie 80](#rowenta-x-plorer-serie-80--backend-robeye-experimental).
 
@@ -104,7 +102,10 @@ para desarrollar la interfaz sin un Conga.
 
 ### 🧹 Limpieza y control
 - Iniciar, pausar, reanudar, volver a la base, localizar.
-- Limpiar **habitaciones sueltas** (tócalas en el mapa) o limpieza completa.
+- Limpiar **habitaciones sueltas** (tócalas en el mapa), la casa completa o **una zona que
+  dibujas** en el mapa, solo esa vez (pestaña Zonas; solo Conga).
+- **Limpiar lo que toca**: las habitaciones que llevan N días sin limpiarse (los eliges tú), según
+  el registro de actividad. También como botón en Home Assistant.
 - Ajustes: **succión, agua y mopa**, modo (auto/fregado/bordes/espiral), doble pasada,
   alfombra (carpet turbo), tipo de base, **frecuencia de vaciado** del colector, voz y
   volumen, **no molestar**, y actualizaciones automáticas (OTA).
@@ -142,10 +143,15 @@ para desarrollar la interfaz sin un Conga.
 - Al crear el **primer** mapa se borran los anteriores del robot, evitando los **mapas
   duplicados/fantasma** que el Conga acumulaba con cada mapeo.
 - Zonas y horarios se asignan al **mapa correcto** al cambiar.
+- **Historial de planos**: Clean Assistant guarda versiones anteriores de cada plano (hasta
+  diez por mapa, de veinte mapas) para verlas o descargarlas, aunque el robot pierda su mapa.
+  Son de consulta: para navegar, el robot sigue necesitando su propio mapa.
 
 ### 📊 Historial de limpiezas
 - Pestaña **Actividad**: cada limpieza (tipo manual/programada, habitaciones, m²,
   duración, día y hora) y los avisos/errores del robot.
+- Si una **limpieza programada se deja habitaciones** (una puerta cerrada, por ejemplo), lo dice ahí y con una
+  notificación de Home Assistant. Solo en los modelos que informan de la habitación en la que están.
 - Se nutre también de los **informes que el robot sube** (ingeridos sin nube).
 
 ### 🔐 Independencia de la nube y copia de seguridad
@@ -154,6 +160,10 @@ para desarrollar la interfaz sin un Conga.
 - **Copia de seguridad**: exporta/importa por un lado la **configuración** (mapas,
   zonas, horarios) y por otro la **identidad del robot** («llave de recuperación») para
   mover o restaurar en otro servidor.
+- **Copias automáticas** de mapas, nombres de habitación, zonas y horarios: una al día y otra antes
+  de lo que pueda perderlos. Se restauran en Ajustes → Copia de seguridad.
+- **Informe de diagnóstico** (Ajustes): versión, modelo, estado y registro sin datos privados, para
+  adjuntarlo a un issue.
 
 ### 📱 Home Assistant y móvil
 - **Puente MQTT** (autodiscovery): dispositivo **Conga** (con tu modelo real: 8090 Ultra,
@@ -163,8 +173,8 @@ para desarrollar la interfaz sin un Conga.
   horario. Montado **encima** del mismo robot (sin un segundo servidor). Se activa solo
   con el broker de HA.
 - **El mapa como imagen** (entidad `image` **Conga Mapa imagen**), lista para una tarjeta de
-  imagen o de aspiradora, con los mismos colores y orientación que Clean Assistant. Solo se
-  publica cuando cambia el mapa, así que es muy ligera (~10 KB). **Mapa en vivo** opcional
+  imagen o de aspiradora, con cada habitación de su color y con su nombre, y la misma orientación que Clean
+  Assistant. Solo se publica cuando cambia el mapa, así que es muy ligera (~30 KB). **Mapa en vivo** opcional
   (Ajustes → Mapas de la casa): robot y recorrido cada 5–30 s (lo eliges tú) mientras limpia. En sus atributos
   van los `calibration_points` píxel ↔ metros para tarjetas de mapa interactivas. Ejemplo:
   ```yaml
@@ -288,9 +298,36 @@ docker compose up -d --build
 ```
 
 La web queda en `http://este-host:8000` y los servidores del robot en `:9090` (control)
-y `:8001/:8002/:8006` (OTA/historial). Los certificados, mapas, zonas, horarios,
+y `:8001/:8002/:8006` (OTA/historial). Pon tu zona horaria en `TZ` (`.env`, Europe/Madrid por
+defecto) para que los horarios salten a su hora. Los certificados, mapas, zonas, horarios,
 historial, identidad y vista se guardan en `./data` (persistente). Para un Conga antiguo
-(3090 / 3490 / 4090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
+(3090 / 3490 / 4090 / 5090) pon `CONGA_BACKEND=legacy` en el `.env`; usa los puertos `4010/4030/4050`.
+
+**Varios robots (experimental, de momento solo con Docker, robots que usan el puerto 9090):** una instalación puede manejarlos todos,
+con el DNS de todos apuntando a la misma IP. El de siempre no cambia, pero tiene que estar ya configurado (con
+su DID y su número de serie). Para añadir otro:
+
+1. Exporta su identidad («llave de recuperación») desde la instalación que lo maneja ahora (tiene que llevar su
+   DID y su número de serie) y detén esa instalación.
+2. Guárdala como `./data/robots/<SN>/identity.json`, con el número de serie del robot como nombre de la
+   carpeta. Para conservar sus mapas, zonas, horarios e historial, copia antes ahí el resto de su `data`.
+3. Si quieres, añade al fichero `"name"` (cómo se llama en la web) y `"mqtt_node"` (su nombre en los topics MQTT;
+   si no, `conga_<DID>`). Si ya estaba en Home Assistant con su propio `MQTT_NODE`, pon ese mismo. Cada robot
+   necesita uno distinto; el del robot de siempre es `conga8090` si no lo has cambiado.
+4. Reinicia. Arriba aparece un selector para pasar de un robot a otro. Si no sale, el registro dice por qué en
+   las líneas `[robots]`.
+
+Para volver a tener solo el de siempre, saca de ahí la carpeta `robots` y reinicia. También vale una
+instalación por robot, cada una con su `.env`, su carpeta de datos y su **`MQTT_NODE`**; dos robots que usen el
+puerto 9090 necesitan entonces dos IP en el equipo, con el DNS de cada robot apuntando a la suya.
+
+**Seguridad:** la interfaz web y la API **no tienen autenticación por defecto**. En la app de Home
+Assistant no hace falta (solo se abren por ingress, con tu sesión de HA); con Docker el puerto 8000
+queda publicado, así que cualquiera que llegue a él puede manejar el robot. No lo expongas a internet
+y pon **`UI_PASSWORD`** en el `.env`: el navegador la pedirá (con el usuario que quieras) para la
+interfaz, la API y el WebSocket, y las órdenes solo se aceptarán desde la propia página. Está
+desactivada mientras no la definas. Detrás de un proxy inverso que reescriba `Host`, conserva
+`X-Forwarded-Host`.
 
 ## App de Home Assistant (ingress)
 
@@ -313,26 +350,37 @@ clean-assistant/
 │   ├── commands.py       # constructores de comandos (set_mode, setOrder6090, …)
 │   ├── state.py          # RobotState desde report_data
 │   ├── map.py            # decodificador de mapa (zlib + Protobuf)
+│   ├── mapimage.py       # mapa como imagen PNG para Home Assistant
 │   ├── robot.py          # RealRobot: servidor TLS+WebSocket de control (9090)
+│   ├── server.py         # el puerto 9090 cuando hay varios robots
 │   ├── ws.py             # utilidades WebSocket (handshake, frames)
-│   └── config.py         # identidad del robot + JWT sintético
+│   ├── config.py         # identidad del robot + JWT sintético
+│   ├── jsonstore.py      # ficheros de datos: guardado de una vez y recuperación
+│   ├── legacy/           # backend Conga 3090 / 3490 / 4090 / 5090 (TCP 4010/4030/4050)
+│   ├── robeye/           # backend Rowenta X-plorer Serie 80 (API HTTP local)
+│   └── tuya/             # backend Conga sobre Tuya (protocolo local)
 ├── backend/
 │   ├── app.py            # FastAPI: REST + WebSocket + estáticos + orquestación
+│   ├── robot_context.py  # todo lo que es de un robot
+│   ├── robots.py · robot_path.py                        # varios robots: cuáles hay y a cuál va cada petición
 │   ├── cloud_stub.py     # suplanta OTA (8001) e historial (8002/8006); auto-provisión
-│   ├── maps.py           # gestión de mapas de la casa
-│   ├── zones.py          # zonas (virwall/area) persistentes
-│   ├── schedules.py      # horarios (setOrder6090) persistentes
-│   ├── history.py        # historial de limpiezas
+│   ├── maps.py · zones.py · schedules.py · history.py   # datos persistentes, por mapa
+│   ├── battery.py · sensors.py · due.py                 # salud de la batería, aviso de sensores, lo que toca
+│   ├── backups.py · diag.py · auth.py                   # copias, informe de diagnóstico, contraseña
 │   ├── mqtt_bridge.py    # puente Home Assistant (autodiscovery), opcional
+│   ├── i18n.py           # traducciones de las entidades de Home Assistant
 │   ├── mock.py           # robot simulado
 │   └── static/           # frontend (index.html)
+├── tests/                # pruebas automáticas (python tests/run.py)
+├── tools/                # Wi-Fi para Conga antiguos, sonda TLS
+├── docs/ · blueprints/ · assist/   # guía de Home Assistant, blueprints y frases de voz
 ├── requirements.txt
 ├── Dockerfile            # imagen Docker independiente
 ├── docker-compose.yml    # despliegue con Compose
 ├── repository.yaml       # este repo como repositorio de Apps de HA (add-ons)
 └── clean_assistant/      # app de Home Assistant (add-on/ingress)
-    ├── config.yaml
-    ├── CHANGELOG.md       # novedades de cada versión
+    ├── config.yaml · translations/
+    ├── DOCS.md · CHANGELOG.md
     ├── Dockerfile
     └── run.sh
 ```
@@ -354,14 +402,14 @@ de esa plataforma también funcionan**. Confirmados hasta ahora:
 - **Conga 4690 Ultra** — confirmado por un usuario de la comunidad
 - **Conga 9090** — confirmado por un usuario de la comunidad
 - **Conga 7090** — confirmado por usuarios de la comunidad (`CECOTECCRL30V-7003`; 7090 IA: `CECOTECCRL30V-7004`)
-- **Conga 6090** — confirmado por usuarios de la comunidad
-- **Conga 3890** — confirmado por un usuario de la comunidad
+- **Conga 6090** — confirmado por usuarios de la comunidad (`CECOTECCRL30S-1001`)
+- **Conga 3890** — confirmado por usuarios de la comunidad (`CECOTECCRL20S-1001`; 3890 Ultra: `CECOTECCRL20S-2001`)
 
 Home Assistant muestra el modelo real (según el `project_type` del robot). Si pruebas otro
 modelo, [abre un issue](https://github.com/miguelsg29/clean-assistant/issues) con tu
 `PROJECT_TYPE` y qué funciona o no — lo añado para que se reconozca por su nombre.
 
-### Conga antiguos (3090 / 3490 / 4090) — backend `legacy` (experimental)
+### Conga antiguos (3090 / 3490 / 4090 / 5090) — backend `legacy` (experimental)
 
 La generación antigua de 3irobotix habla **otro protocolo**: TCP en claro en los puertos
 **4010 / 4030 / 4050** con tramas binarias + Protobuf (el que implementan
@@ -372,8 +420,19 @@ ejemplo, el 4690 usa el protocolo nuevo y el 4090 el antiguo.
 Desde la **v0.25.0** Clean Assistant incluye un segundo backend para ella, portado a Python
 desde `@agnoc/core` y validado contra una **captura de tráfico real de un Conga 4090** (gracias a
 [@mactron254](https://github.com/miguelsg29/clean-assistant/issues/12)): nuestras respuestas, el
-mapa en vivo y la orden de limpiar habitaciones coinciden byte a byte con las reales. Aún no se
-ha probado en vivo con un robot, por eso es **experimental** — se agradece mucho el feedback.
+mapa en vivo y la orden de limpiar habitaciones coinciden byte a byte con las reales. Desde la
+**v0.38.2** además está **probado en vivo de principio a fin en un 4090 real** por
+[@NotasAnte](https://github.com/miguelsg29/clean-assistant/issues/12) (habitaciones, horarios, zonas
+prohibidas, reconexiones). Sigue como **experimental** hasta que lo prueben más modelos — se agradece
+mucho el feedback.
+
+**¿Robot sin Wi-Fi?** (batería nueva, reseteo de fábrica, o la app de Cecotec ya no te deja
+entrar): no necesitas la app. [`tools/conga_wifi.py`](tools/conga_wifi.py) le da la Wi-Fi como
+lo hace la app, por la red de emparejamiento del propio robot y sin nube ni cuenta:
+`python tools/conga_wifi.py` (Linux con NetworkManager; `--manual` en cualquier sistema si te
+unes tú a la red `CongaLaser_*`). Hace falta una red de **2,4 GHz**, y el nombre y la contraseña
+viajan sin cifrar por la red abierta del robot: hazlo sin nadie cerca. Los detalles están al
+principio del script.
 
 1. En la **Configuración** de la app, pon **`BACKEND`** en **`legacy`** y reinicia la app.
 2. Apunta **`cecotec.das.3irobotix.net`** a la **IP de Home Assistant**, con tu servidor DNS
@@ -397,9 +456,22 @@ Assistant. Por eso **los ejecuta el propio Clean Assistant** a su hora, con la m
 por habitaciones que "Ejecutar ahora" (salen como *Programada* en el historial). Home Assistant
 tiene que estar encendido para que salten.
 
+**Conviene saber:**
+- El robot informa en `fault` de **códigos de estado 21xx** de la base/estación (p. ej., 2110
+  al arrancar, 2102/2104 volviendo, 2103/2104/2105 en la base). **No son errores**: Clean
+  Assistant no los trata como tales y el robot conserva su estado normal.
+- El robot no informa de qué habitación está limpiando; Clean Assistant **la deduce de su
+  posición en el mapa**, y el historial lista las habitaciones a partir de eso.
+- Una peculiaridad del robot: si mandas **"ir a un punto"** a mitad de una limpieza y después
+  **"volver a la base"**, el robot puede pasar varios minutos buscando la base (unos 15 en una
+  prueba con un 4090) antes de llegar a ella por sí solo.
+- **Conga 5090:** limpieza por habitaciones, zonas prohibidas y un mapa de 13 habitaciones, confirmados en uno real por @lqtx (#69).
+- En un 4090, **el nivel "Eco" apaga el ventilador** (solo giran los cepillos), así que Clean
+  Assistant lo llama **"Sin succión"** en estos modelos. El robot guarda como mucho
+  **10 zonas prohibidas**. Medidas, comandos para comprobarlo en tu robot y más peculiaridades: [Notas del Conga 4090](docs/conga-4090.es.md).
+
 **Aún no:** borrar mapas. Las zonas "sin fregona" no existen en esa
-generación, y el historial no puede listar qué habitaciones se limpiaron (el robot no informa
-de la habitación en curso). Home Assistant lo muestra como **"Conga 3xxx/4xxx (legacy)"**.
+generación. Home Assistant lo muestra como **"Conga 3xxx/4xxx (legacy)"**.
 
 ### Rowenta X-plorer Serie 80 — backend `robeye` (experimental)
 
@@ -430,12 +502,12 @@ editar los horarios propios del robot (se muestran y se pueden importar).
 
 ### Conga sobre Tuya (8290…) — backend `tuya` (experimental)
 
-Algunos Conga nuevos (el **8290**, confirmado por un usuario de la comunidad, y otros con la app «ThingClips» de Cecotec) funcionan sobre
+Algunos Conga nuevos (el **8290** y el **Eternal Max Ultimate**, confirmados por usuarios de la comunidad, y otros con la app «ThingClips» de Cecotec) funcionan sobre
 **Tuya** en vez de 3irobotix. Desde la **v0.35.0** Clean Assistant habla con ellos
 **directamente en tu red** con el protocolo local de Tuya (**3.3** y **3.4**, puerto 6668), sin
 nube ni DNS que redirigir. Hecho a partir del esquema y los registros que compartió
 [@ftorrealbaa](https://github.com/ftorrealbaa) ([#8](https://github.com/miguelsg29/clean-assistant/issues/8))
-y probado contra un robot simulado; **falta la primera prueba con un robot real**.
+y **confirmado por esa misma persona en un 8290 real**.
 
 Necesitas el **ID de dispositivo** y la **local key** del robot (una clave de 16 caracteres con
 la que Tuya cifra el tráfico local). Si el robot está emparejado con la app **Smart Life /
@@ -445,7 +517,7 @@ los obtiene. Con la app de Cecotec, mira cómo se hizo en
 contraseña: no la publiques nunca.
 
 1. En la **Configuración** de la app, pon **`BACKEND`** en **`tuya`**.
-2. Rellena **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** y **`TUYA_VERSION`** (3.3 para el 8290).
+2. Rellena **`TUYA_DEVICE_ID`**, **`TUYA_LOCAL_KEY`** y **`TUYA_VERSION`** (3.3 en los dos).
 3. Opcionalmente pon **`ROBOT_IP`**. Si lo dejas vacío, o la IP cambia, Clean Assistant busca el
    robot en tu red y lo reconoce por su local key.
 4. Reinicia la app.
@@ -470,6 +542,7 @@ comprar más robots para dar soporte a otros modelos): ☕ **[ko-fi.com/miguelsg
 Gracias a todas las personas que han apoyado Clean Assistant:
 
 - [@miajed](https://github.com/miajed) — el primer apoyo que recibió el proyecto ☕
+- Una persona anónima ☕
 
 ## Licencia
 

@@ -8,20 +8,19 @@ Portado del puente MQTT probado (conga_mqtt_bridge.py), encapsulado en una clase
 """
 from __future__ import annotations
 import base64
-import hashlib
 import json
 import os
 import socket
 import ssl
-import subprocess
 import threading
 import time
 
-from . import ws
+from . import jsonstore, ws
 from . import commands as cmd
 from . import map as cmap
-from .config import WS_MAGIC, RobotConfig
-from .state import RobotState, WARN_MESSAGES
+from .config import RobotConfig, load_identity, real_mac, real_sn, save_identity
+from .server import RobotServer
+from .state import RobotState, WARN_MESSAGES, is_notice
 
 
 def _now_ms() -> str:
@@ -37,14 +36,21 @@ class RealRobot:
         self.reconnected = False       # acaba de (re)conectar -> re-enviar zonas al cargar mapa
         self.pose = None               # última pose del robot {x, y, angle} (celda recortada)
         self.trail = []                # traza del recorrido de la limpieza actual: [x,y] en METROS
+        self._watch_ts = 0.0           # último lock_device mientras limpia
+        self._path_log = 0.0           # último aviso del recorrido en el registro
         self._trail_last = None        # último punto de la traza (para el umbral de movimiento)
         self._trail_map = None         # map_head_id de la traza (reinicia al cambiar de mapa)
         self._last_fault_log = 0        # último faultCode ya registrado en el log (para no repetir)
         self._save_notice_ts = 0.0     # último noticeSaveMap: el robot pide guardar un mapa nuevo (#17)
         self.orders = []               # horarios REALES guardados en el robot (getOrder6090)
+        self.planned_rooms = (0.0, [])   # (hora, ids) de la última limpieza por habitación pedida
         self.rooms_meta = lambda: {}   # {room_id: {name,type,material}} (app.py lo enlaza al mapa)
+        self.clean_prefs = lambda: {}  # ajustes elegidos en la web o HA: {mode,fan,water…} (lo enlaza app.py)
         self._oneoff = None            # horario inmediato pendiente de borrar {orderid, ts, started}
         self._prefs = {}               # últimos set_preference enviados {ctrltype: valor}
+        self._preview = (0.0, None)    # (hora, id) del último mapa que ha pedido la app oficial
+        self._selected_map = None      # mapa que la app oficial ha puesto como activo
+        self.home_ts = 0.0             # última vez que se le mandó volver a la base
         self.on_update = None          # callback opcional (estado -> push)
         self.on_map = None             # callback opcional (mapa -> push)
         self.on_pose = None            # callback opcional (solo pose -> push ligero)
@@ -59,19 +65,37 @@ class RealRobot:
         self._sock = None
         self._cloud = None
         self._lock = threading.Lock()
-        self._wlock = threading.Lock()   # serializa escrituras al socket del robot
         self._diag = {"quiet": 0, "info": 0}
         self._last_cells = None        # rejilla del último mapa emitido (para detectar cambios)
         self._last_zones = None        # firma de las zonas del último mapa (paredes virtuales)
         self._got_map = False          # ya llegó un mapa real del robot en esta sesión
+        self._id_lock = threading.Lock()   # comprobar y aprender la identidad, de un login en un login
+        self._foreign_log = {}         # {sn: hora} del último aviso de login de otro robot
 
     # ---------------- interfaz común (como MockRobot) ----------------
     def start(self):
-        self._ensure_certs()
-        threading.Thread(target=self._serve, daemon=True).start()
+        RobotServer([self]).start()
 
     def command(self, control: dict) -> dict:
         """Envía un objeto `control` al robot (envuelto en to_bind)."""
+        self._note_planned(control)
+        if control == cmd.home():
+            self.home_ts = time.time()           # la limpieza la corta el usuario (ver app._skipped_rooms)
+        if control == cmd.pause():
+            self._pause_ts = time.time()         # ver _apply_report: pausa que acaba «volviendo»
+            if self.state.work_mode == 30:       # limpiando una zona: la pausa es la de ese modo
+                control = cmd.pause_area()
+            elif self.state.work_mode == 7 and self._points:      # limpiando puntos: ídem
+                control = dict(self._points, ctrl_value=2)
+            elif self._ignores_pause():
+                self.log("  [robot] ya ha acabado las habitaciones e ignoraría la pausa: lo paro")
+                control = cmd.cancel_home()
+        elif control == cmd.resume() and self.state.work_mode == 31:
+            control = cmd.start_area()
+        elif control == cmd.resume() and self.state.work_mode == 9 and self._points:
+            control = dict(self._points, ctrl_value=1)
+        elif control == cmd.resume() or (control.get("control") == "set_mode" and control.get("type") in (0, 3)):
+            self._pause_ts = 0.0
         if (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_ORDER and self.state.map_head_id):
             # el horario inmediato va sin agua, pero el 3890 parece comprobar su nivel de agua
@@ -82,13 +106,19 @@ class RealRobot:
             control = cmd.immediate_order(control.get("roomsID") or [], self.state.map_head_id,
                                           self.rooms_meta(), self.cfg.project_type)
             self._oneoff = {"orderid": control["order"]["orderid"], "ts": time.time(), "started": False}
+            self._remember_oneoff(control["order"]["orderid"], True)
             self.log("  [robot] este modelo limpia habitaciones con un horario inmediato (como su app)")
         elif (control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1
                 and self.cfg.project_type in cmd.ROOMS_AS_PLAN and self.state.map_head_id):
-            p = self._prefs
+            p, scrub = self._prefs, False
+            if self.cfg.project_type in cmd.ORDER_APP_SHAPE:      # su orden sí dice si es «Fregado» (#30)
+                saved = self.clean_prefs()
+                scrub = saved.get("mode") == "Fregado"
+                if scrub:       # tras un reinicio aún no se ha mandado ningún ajuste: valen los guardados
+                    p = {1: cmd.FAN.get(saved.get("fan"), 2), 2: cmd.WATER.get(saved.get("water"), 10), **p}
             control = cmd.run_plan(control.get("roomsID") or [], self.state.map_head_id,
                                    self.rooms_meta(), bool(control.get("clean_type")),
-                                   p.get(1, 2), p.get(2, 10), p.get(15, 0), self.cfg.project_type)
+                                   p.get(1, 2), p.get(2, 10), p.get(15, 0), self.cfg.project_type, scrub)
             self.log("  [robot] este modelo limpia habitaciones ejecutando un plan (como su app)")
         elif control.get("control") == "set_preference":
             self._prefs[control.get("ctrltype")] = control.get("value")
@@ -98,8 +128,7 @@ class RealRobot:
             return {"ok": False, "error": "robot no conectado"}
         msg = {"tag": "sweeper-transmit/to_bind", "content": json.dumps(control)}
         try:
-            with self._wlock:
-                ws.send(sock, json.dumps(msg))
+            ws.send(sock, json.dumps(msg))
             self.log(f"  --> robot: {control.get('control')}")
             return {"result": 0}
         except Exception as e:
@@ -115,9 +144,82 @@ class RealRobot:
             self.state.pending_map = False
             self._notify()
         self._cleanup_oneoff()
+        self._keep_watching()
         return self.state
 
+    WATCH_S = 60
+    PATH_S = 5
+    _path_ask = 0.0
+    _points = None             # última limpieza por puntos (set_mult_navigation)
+    _path_seen = 0.0
+
+    def _keep_watching(self):
+        """Mientras limpia o mapea, repite lock_device cada minuto, como la app oficial abierta: con
+        ella el robot manda su posición mucho más a menudo que con la petición única del arranque. Y le
+        pide el mapa: es en esa respuesta donde viene su recorrido completo (visto en un 8090)."""
+        if self.link != "local" or self.state.state not in ("cleaning", "mapping", "returning"):
+            self._watch_ts = self._path_ask = 0.0
+            return
+        if time.time() - self._watch_ts >= self.WATCH_S:
+            self._watch_ts = time.time()
+            self.command(cmd.lock_device(self.cfg.userid))
+        if time.time() - self._path_ask >= self.PATH_S:
+            self._path_ask = time.time()
+            self.command(cmd.get_map())
+
     ONEOFF_START_TIMEOUT_S = 300
+    PAUSE_TO_RETURN_S = 15
+
+    def _ignores_pause(self) -> bool:
+        """El 7090, al acabar las habitaciones, pasa a workMode 10 e ignora la pausa; cancelar la vuelta
+        sí lo para, en 1 s (#37, @Nachox07). Solo ese modelo: el 6090 usa el 10 a mitad de limpieza (#9)."""
+        return (self.cfg.project_type == "CECOTECCRL30V-7003" and self.state.work_mode == 10
+                and self.state.state == "cleaning")
+
+    def _note_planned(self, control: dict):
+        """Apunta qué habitaciones se han pedido limpiar (desde CA, HA o la app oficial). Algunos
+        modelos (3890 Ultra, #30) no informan cleaning_roomId: sin esto la actividad guardaba la
+        limpieza como «toda la casa» y el sensor de habitación actual no cambiaba."""
+        c = control.get("control")
+        if c == "set_mult_navigation" and control.get("robotRoute"):   # para pausar/reanudar (también si
+            self._points = {k: control.get(k) for k in                 # la lanzó la app oficial)
+                            ("control", "ctrl_value", "mapid", "robotRoute")}
+        ids = []
+        if c == "setRoomClean" and control.get("ctrlValue") == 1:
+            ids = control.get("roomsID") or []
+        elif c == "setRoomCleanPlan":
+            ids = [r.get("room_id") for r in ((control.get("order") or {}).get("roomPer") or [])]
+        ids = [int(i) for i in ids if i is not None]
+        if ids:
+            self.planned_rooms = (time.time(), ids)
+
+    # horarios inmediatos que ha creado CA (ROOMS_AS_ORDER), apuntados en disco: si CA se reinicia
+    # antes de retirarlos, se quedaban en el robot y podían repetirse cada semana (#30). Solo se
+    # borran los apuntados aquí, nunca un horario del usuario.
+    ONEOFF_FILE = "oneoff_orders.json"
+
+    def _oneoff_path(self):
+        return os.path.join(self.cfg.data_dir, self.ONEOFF_FILE)
+
+    def _remember_oneoff(self, orderid, add: bool):
+        try:
+            ids = set(jsonstore.load(self._oneoff_path(), [], kind=list, log=self.log))
+            (ids.add if add else ids.discard)(int(orderid))
+            jsonstore.save(self._oneoff_path(), sorted(ids), log=self.log)
+        except Exception as e:
+            self.log(f"  [robot] no se pudo apuntar el horario inmediato: {e}")
+
+    def _purge_stale_oneoffs(self):
+        ids = set(jsonstore.load(self._oneoff_path(), [], kind=list, log=self.log))
+        if not ids:
+            return
+        current = (self._oneoff or {}).get("orderid")
+        for o in self.orders:
+            oid = o.get("orderid")
+            if oid in ids and oid != current and not o.get("repeat"):
+                self.log(f"  [robot] retiro un horario inmediato que quedó de antes ({oid})")
+                self.command(cmd.delete_order(oid))
+                self._remember_oneoff(oid, False)
 
     def _cleanup_oneoff(self):
         """Borra el horario inmediato cuando la limpieza termina (o si no arrancó en 5 min), para
@@ -134,71 +236,23 @@ class RealRobot:
                 self.log("  [robot] la limpieza por habitaciones no arrancó en 5 min; se retira el horario")
             self._oneoff = None
             self.command(cmd.delete_order(o["orderid"]))
+            self._remember_oneoff(o["orderid"], False)
 
-    # ---------------- servidor ----------------
-    def _ensure_certs(self):
-        cp, kp = self.cfg.cert_path, self.cfg.key_path
-        if os.path.exists(cp) and os.path.exists(kp) and self._cert_has_san(cp):
-            return
-        self.log(f"[cert] generando certificados autofirmados (con SAN) en {cp}/{kp}...")
-        # El robot VALIDA el hostname del certificado al conectar por TLS a CADA servicio:
-        # control (tcp-cecotec), OTA (cecotec-ota/eu-ota) e historial (web-eu/web-cecotec).
-        # Con un cert de solo CN=tcp-cecotec, el robot ACEPTA el control pero RECHAZA el OTA
-        # (hostname distinto) y se queda en bucle sin poder arrancar. El SAN con comodines
-        # cubre todos los subdominios de Cecotec, así el mismo cert vale para todo.
-        san = ("subjectAltName=DNS:tcp-cecotec.3irobotix.net,DNS:web-eu.3irobotix.net,"
-               "DNS:cecotec-ota.3irobotix.net,DNS:eu-ota.3irobotix.net,"
-               "DNS:web-cecotec.3irobotix.net,DNS:*.3irobotix.net,DNS:*.3irobotics.net")
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048",
-                        "-keyout", kp, "-out", cp, "-days", "3650", "-nodes",
-                        "-subj", "/CN=tcp-cecotec.3irobotix.net", "-addext", san],
-                       check=True, capture_output=True)
-
-    def _cert_has_san(self, cp):
-        """True si el cert ya trae el SAN de Cecotec. Sirve para no regenerar en cada
-        arranque, pero SÍ actualizar un cert antiguo que solo tenía CN=tcp-cecotec (sin SAN),
-        que hacía que el robot no completara el OTA."""
+    # ---------------- conexión ----------------
+    def _handle_conn(self, tls, timer=None, login=None):
+        """Atiende una conexión hasta que se cierra. `login`: (opcode, mensaje) ya leído, si RobotServer
+        ha tenido que mirarlo para saber de qué robot es; el WebSocket está entonces establecido."""
         try:
-            r = subprocess.run(["openssl", "x509", "-in", cp, "-noout", "-ext",
-                                "subjectAltName"], capture_output=True, text=True)
-            return "3irobotix" in (r.stdout or "")
-        except Exception:
-            return True    # si no puedo comprobarlo, no regenero (no rompo un cert válido)
-
-    def _serve(self):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(certfile=self.cfg.cert_path, keyfile=self.cfg.key_path)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        try:
-            ctx.set_ciphers("ALL:@SECLEVEL=0")
-        except Exception:
-            pass
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("0.0.0.0", self.cfg.listen_port))
-        s.listen(5)
-        self.log(f"[robot] servidor escuchando en 0.0.0.0:{self.cfg.listen_port}")
-        while True:
-            raw, addr = s.accept()
-            self.log(f"[robot] conexión desde {addr[0]}")
-            try:
-                tls = ctx.wrap_socket(raw, server_side=True)
-            except Exception as e:
-                self.log(f"  [robot] TLS error: {e}")
-                raw.close()
-                continue
-            threading.Thread(target=self._handle_conn, args=(tls,), daemon=True).start()
-
-    def _handle_conn(self, tls):
-        try:
-            if not self._handshake(tls):
-                tls.close()
-                return
+            if login is None:
+                try:
+                    ok = ws.accept(tls)
+                finally:
+                    if timer:
+                        timer.cancel()
+                if not ok:
+                    tls.close()
+                    return
             self.log("  [robot] conectado")
-            self._diag = {"quiet": 0, "info": 0}
-            self._got_map = False
-            self._last_zones = None
-            self.reconnected = True   # tras (re)conectar, CA re-envía las zonas (se pierden al reiniciar)
             if self.link == "cloud":
                 cloud = None
                 try:
@@ -206,33 +260,120 @@ class RealRobot:
                 except Exception as e:
                     self.log(f"  [cloud] nube no accesible ({e}); sigo en LOCAL esta sesión")
                 if cloud:
-                    self._relay_cloud(tls, cloud)   # bloquea hasta cerrar; la app oficial funciona
+                    self._new_session()
+                    self._relay_cloud(tls, cloud, login)   # bloquea hasta cerrar; la app oficial funciona
+                    return
+                if not self.cfg.configured:
+                    # sin identidad real NO se puede hacer de nube: el login iría con el DID de
+                    # ejemplo y el robot lo guarda pisando el suyo (#14). Se corta y reintentará.
+                    self.log("  [cloud] sin nube y sin identidad del robot: corto la conexión "
+                             "(no se responde con una identidad de ejemplo)")
+                    try:
+                        tls.close()
+                    except Exception:
+                        pass
                     return
                 # si la nube falla, cae al impersonador local (abajo)
-            with self._lock:
-                self._sock = tls
             while True:
-                opcode, payload = ws.read_frame(tls)
+                self._take_session(tls, only_if_free=True)
+                opcode, payload = login or ws.read_frame(tls)
+                login = None
                 if opcode is None or opcode == 0x8:
                     self.log("  [robot] desconectado")
                     break
                 if opcode == 0x9:                       # ping -> pong
                     ws.send(tls, payload or b"", opcode=0xA)
                     continue
-                if payload:
-                    self._handle_msg(tls, payload)
+                if payload and self._handle_msg(tls, payload) is False:
+                    break                               # es otro robot: se corta sin responderle
         except Exception as e:
             self.log(f"  [robot] error: {e}")
         finally:
             with self._lock:
-                if self._sock is tls:
+                ours = self._sock is tls
+                if ours:      # si no (otro robot, conexión vieja), el nuestro sigue conectado
                     self._sock = None
-            self.state.online = False
-            self._notify()
+                    self.state.online = False
+            if ours:
+                self._notify()
             try:
                 tls.close()
             except Exception:
                 pass
+
+    def _new_session(self):
+        """Olvida lo que solo valía para la conexión anterior del robot."""
+        self._diag = {"quiet": 0, "info": 0}
+        self._got_map = False
+        self._last_zones = None
+        self.reconnected = True   # tras (re)conectar, CA re-envía las zonas (se pierden al reiniciar)
+
+    def _take_session(self, tls, only_if_free=False):
+        """Esta conexión pasa a ser la del robot (la que recibe los comandos). Si ya hay otra, solo la
+        sustituye un login aceptado: conectarse no dice quién es, y un segundo robot que llegue al
+        mismo puerto dejaría sin conexión al que está funcionando."""
+        with self._lock:
+            if self._sock is tls or (only_if_free and self._sock is not None):
+                return
+            self._sock = tls
+            self._new_session()     # dentro del bloqueo: ver el mapa en _handle_msg
+
+    # ---------------- ¿es nuestro robot? ----------------
+    FOREIGN_LOG_S = 600
+
+    def _is_our_robot(self, login) -> bool:
+        """Compara el robot que hace login (`login`: el content de su petición, con sn, mac…) con el
+        configurado. Responder a otro le daría la identidad del nuestro, y algún firmware la guarda
+        (#14). De paso aprende el SN y la MAC si faltaban."""
+        try:
+            login = json.loads(login) if isinstance(login, str) else login
+        except ValueError:
+            login = None
+        if not isinstance(login, dict):
+            login = {}
+        # un SN de relleno cuenta como «no dice su SN»: es lo que manda un robot que guardó la
+        # identidad de ejemplo (#14), y hay que responderle para que recupere la suya
+        sn, mac = real_sn(login.get("sn")), real_mac(login.get("mac"))
+        c = self.cfg
+        with self._id_lock:                 # dos robots a la vez: solo uno puede ser el que se aprende
+            our_sn, our_mac = real_sn(c.sn), real_mac(c.mac)
+            same_mac = bool(mac) and mac == our_mac
+            other_mac = bool(mac and our_mac) and mac != our_mac
+            if sn and (sn != our_sn if our_sn else other_mac):
+                self._warn_other_sn(sn, our_sn, same_mac)
+                return same_mac             # misma MAC: es el nuestro, con el SN mal puesto
+            learned = {}
+            if sn and not our_sn:
+                learned["sn"] = sn
+            if sn and mac and not our_mac:  # sin SN no se sabe de quién es esa MAC
+                learned["mac"] = mac
+            if learned:
+                self._learn(learned)
+        return True
+
+    def _warn_other_sn(self, sn, our_sn, same_mac):
+        """Un robot rechazado reintenta sin parar: se avisa como mucho cada FOREIGN_LOG_S."""
+        if time.time() - self._foreign_log.get(sn, 0) < self.FOREIGN_LOG_S:
+            return
+        self._foreign_log[sn] = time.time()
+        fix = "corrige ROBOT_SN (si hay un identity.json, manda el SN que tenga)"
+        if same_mac:
+            self.log(f"  [robot] el robot dice tener el SN {sn}, pero está configurado {our_sn}. Su MAC "
+                     f"coincide, así que se le responde; {fix}")
+        else:
+            self.log(f"  [!] LOGIN de otro robot (SN {sn}; el configurado es {our_sn or 'desconocido'}): no "
+                     "se le responde, para no darle la identidad del tuyo. Cada robot necesita su propia "
+                     f"instalación. Si este ES tu robot, {fix}")
+
+    def _learn(self, ident: dict):
+        """Completa la identidad con lo que el propio robot dice en el login (p. ej. la MAC, que por
+        ARP no se ve si está en otra VLAN). Solo se guarda si ya hay un identity.json de este robot:
+        con los IDs puestos a mano, crearlo haría que dejaran de mandar los de la configuración."""
+        self.cfg.apply_identity(ident)
+        self.log(f"  [robot] dato aprendido del propio robot en el login: {ident}")
+        saved = load_identity(self.cfg.identity_path)
+        if str(saved.get("did")) == str(self.cfg.did):
+            save_identity({**saved, **ident}, self.cfg.identity_path)
 
     # ---------------- modo cloud (pasarela robot <-> nube real) ----------------
     _NOISE = ("heart-beat", "report_data", "info_report", "get_notice_config",
@@ -257,7 +398,7 @@ class RealRobot:
         self.log(f"  [cloud] conectado a la nube real {self.cfg.cloud_ip}")
         return tls
 
-    def _relay_cloud(self, robot_tls, cloud):
+    def _relay_cloud(self, robot_tls, cloud, login=None):
         self.log("  [cloud] pasarela robot<->nube ACTIVA (la app oficial funciona)")
         with self._lock:
             self._sock = robot_tls
@@ -271,8 +412,7 @@ class RealRobot:
                     op, pl = ws.read_frame(cloud)
                     if op is None or op == 0x8:
                         break
-                    with self._wlock:
-                        ws.send(robot_tls, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)))
+                    ws.send(robot_tls, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)))
                     if pl and op != 0x9:
                         self._observe("nube->robot", pl)
             except Exception:
@@ -285,7 +425,8 @@ class RealRobot:
         threading.Thread(target=cloud_to_robot, daemon=True).start()
         try:
             while True:
-                op, pl = ws.read_frame(robot_tls)
+                op, pl = login or ws.read_frame(robot_tls)
+                login = None
                 if op is None or op == 0x8:
                     break
                 ws.send(cloud, pl or b"", opcode=(0xA if op == 0x9 else (op or 0x1)), mask=True)
@@ -304,32 +445,71 @@ class RealRobot:
                 try: s.close()
                 except Exception: pass
 
-    def _set_no_map(self):
+    def _set_no_map(self, tls=None):
         """El robot ha devuelto un mapa vacío: no tiene mapa (se han borrado todos).
-        Limpia la vista para no seguir mostrando el mapa anterior."""
-        if self.map is None and self.map_empty:
-            return
-        self.map = None
-        self.pose = None
-        self.trail = []
-        self._trail_last = None
-        self.map_empty = True
-        self._got_map = True
-        self._last_cells = None
-        self._last_zones = None
+        Limpia la vista para no seguir mostrando el mapa anterior. Con `tls`, solo si esa conexión
+        sigue siendo la que está en uso."""
+        with self._lock:
+            if (tls is not None and self._sock is not tls) or (self.map is None and self.map_empty):
+                return
+            self.map = None
+            self.pose = None
+            self.trail = []
+            self._trail_last = None
+            self.map_empty = True
+            self._got_map = True
+            self._last_cells = None
+            self._last_zones = None
         self.log("  [robot] sin mapa (se han borrado todos)")
         self._notify_map()
+
+    PREVIEW_S = 15
+
+    def _note_app_map(self, ctrl, d: dict):
+        """Apunta qué mapa pide (getMapAll) o activa (selectMapPlan) la app oficial."""
+        try:
+            if ctrl == "getMapAll":
+                self._preview = (time.time(), int(d["maplist"][-1]["map_id"]))
+            elif ctrl == "selectMapPlan" and d.get("type") == 1:
+                self._selected_map = int(d["mapid"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
+
+    def _is_preview(self) -> bool:
+        """¿El mapa que llega puede ser la vista previa de otro? Al abrir «Mapas», la app oficial pide todos
+        los de la casa y el mapa no dice cuál es: se mostraba como el actual y sus zonas prohibidas se
+        añadían al activo. El actual vuelve a llegar enseguida."""
+        ts, mid = self._preview
+        active = self.state.map_head_id
+        return bool(mid and active and mid not in (active, self._selected_map)
+                    and time.time() - ts < self.PREVIEW_S)
+
+    def _keep_ota(self, reported: int):
+        """El robot tiende a REACTIVAR las actualizaciones automáticas al reconectar o con la app oficial. Si
+        difieren de la preferencia (ota_enforce, la fija app.py; por defecto OFF), se reaplica."""
+        enforce = getattr(self, "ota_enforce", None)
+        if enforce is not None and reported != enforce:
+            self.command(cmd.set_upgrade(bool(enforce)))
+            self.state.auto_upgrade = enforce
+            self.log(f"  [robot] OTA reaplicado a {'ON' if enforce else 'OFF'} "
+                     f"(el robot lo había puesto en {'ON' if reported else 'OFF'})")
+        else:
+            self.state.auto_upgrade = reported
 
     def _observe(self, direction, payload):
         """En modo cloud: alimenta estado/mapa desde el tráfico y registra los
         comandos de la app (para depurar funciones aún no integradas)."""
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload or b"sweeper-map" in payload):
+            if self._is_preview():
+                return
             try:
-                m = cmap.decode_map(payload)
+                m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
+                path = self._take_path(m)
                 self.map = m
                 self.map_empty = False
                 self.pose = m.get("robot")
                 self._accumulate_trail(m)
+                self._use_path(m, path)
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
                 if m.get("cells_b64") != self._last_cells or zsig != self._last_zones:
                     self._last_cells = m["cells_b64"]
@@ -361,14 +541,30 @@ class RealRobot:
             d = parsed.get("data", {})
             if isinstance(d, dict):
                 try:
-                    self.state.update_from_report(d)
-                    self._notify()
+                    self._apply_report(d, query=False)
                 except Exception:
                     pass
             return
         # acuse del robot ({data:{control,...}}) o comando de la app ({control,...})
         d = parsed.get("data") if isinstance(parsed.get("data"), dict) else parsed
         ctrl = d.get("control") if isinstance(d, dict) else None
+        if direction == "robot->nube" and isinstance(d, dict):
+            self._note_ack(d)
+        if direction == "nube->robot" and isinstance(d, dict):
+            self._note_planned(d)                     # limpieza por habitación lanzada desde la app
+            self._note_app_map(ctrl, d)
+            if ctrl == "set_mode" and d.get("type") in (0, 3):
+                self._pause_ts = 0.0                  # la app manda limpiar o volver a la base
+        if direction == "robot->nube" and ctrl == "status":   # estado del 6090 (ver _handle_msg)
+            try:
+                self._apply_report(d, query=False)
+            except Exception:
+                pass
+            return
+        if direction == "robot->nube" and ctrl == "noticeSaveMap":
+            self._parse_ack(d)                        # mapa nuevo sin guardar, como en local
+        if direction == "robot->nube" and ctrl == "get_device_info" and "auto_upgrade" in d:
+            self._keep_ota(1 if d["auto_upgrade"] else 0)
         if not self._provisioned and isinstance(d, dict):
             self._capture({"did": d.get("did"), "userid": d.get("userid")})
         # las consultas (get*) solo valen como RESPUESTA del robot: la petición de la nube (p. ej.
@@ -454,21 +650,6 @@ class RealRobot:
             except Exception:
                 pass
 
-    def _handshake(self, tls) -> bool:
-        req = ws.recv_http_headers(tls)
-        key = None
-        for l in req.split(b"\r\n"):
-            if l.lower().startswith(b"sec-websocket-key:"):
-                key = l.split(b":", 1)[1].strip().decode()
-        if not key:
-            return False
-        accept = base64.b64encode(
-            hashlib.sha1((key + WS_MAGIC).encode()).digest()).decode()
-        tls.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                     "Connection: Upgrade\r\n"
-                     f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
-        return True
-
     def _notify(self):
         if self.on_update:
             try:
@@ -511,6 +692,35 @@ class RealRobot:
         if len(self.trail) > 1000:
             self.trail = self.trail[::2]        # submuestrea: 1 de cada 2 (conserva el último)
 
+    def _take_path(self, m: dict) -> list:
+        """Saca del mapa el recorrido que manda el robot. Mientras limpia lo apunta en el registro
+        (cada minuto como mucho): aún no se sabe qué modelos lo mandan ni cómo."""
+        path, raw = m.pop("path", None) or [], m.pop("path_raw", None)
+        now = time.time()
+        if raw is not None:
+            self._path_seen = now
+        if self.state.state in ("cleaning", "mapping") and now - self._path_log > 60 \
+                and (raw is not None or now - self._path_seen > 60):
+            self._path_log = time.time()
+            self.log("  [mapa] recorrido del robot: " + (
+                "el mapa no lo trae" if raw is None else
+                f"{len(path)} puntos en {len(raw)} bytes, traza propia {len(self.trail)} ({raw[:24].hex()})"))
+        return path
+
+    def _use_path(self, m: dict, path: list):
+        """Usa el recorrido del robot en vez de la traza propia (un punto cada ~10 s, unidos con
+        rectas) si es más completo y acaba donde está el robot; si no, se queda la propia."""
+        rw = m.get("robot_world") or {}
+        if self.state.state not in ("cleaning", "mapping", "returning") or rw.get("x") is None \
+                or len(path) < max(2, len(self.trail)):
+            return
+        if abs(path[-1][0] - rw["x"]) + abs(path[-1][1] - rw["y"]) > 1.0:
+            return
+        while len(path) > 1000:
+            path = path[::2] + path[-1:]
+        self.trail = [[round(x, 2), round(y, 2)] for x, y in path]
+        self._trail_last = self.trail[-1]
+
     def _notify_orders(self):
         if self.on_orders:
             try:
@@ -535,12 +745,18 @@ class RealRobot:
         if self.state.quiet is None and self._diag["quiet"] < 6:
             self._diag["quiet"] += 1
             self.command(cmd.query("get_quiet", uid))
+        # aparte: lo de abajo se guarda en disco y tras un reinicio ya se sabe, pero el sonido no
+        if self.state.voice is None and self._diag.get("voice", 0) < 4:
+            self._diag["voice"] = self._diag.get("voice", 0) + 1
+            self.command(cmd.query("get_voice", uid))
         if self._diag["info"] < 4 and (self.state.auto_upgrade is None
                                        or self.state.collect_freq is None):
             self._diag["info"] += 1
-            self.command(cmd.query("get_upgrade_config", uid))
-            self.command(cmd.query("get_voice", uid))
             self.command(cmd.get_pref(16))          # frecuencia de autovaciado
+        # una vez por conexión (hasta que conteste): puede haberlas reactivado, ver _keep_ota
+        if self._diag.get("ota", 0) < 4:
+            self._diag["ota"] = self._diag.get("ota", 0) + 1
+            self.command(cmd.query("get_upgrade_config", uid))
         # consumibles: en algunas unidades solo aparecen tras varias peticiones (o tras abrir la
         # app de Cecotec). Se reintenta de forma persistente y espaciada (cada ~20 s, hasta ~30
         # veces) hasta que el robot los envíe, para que salgan sin abrir la app (issue #1, @teosoft0).
@@ -567,34 +783,55 @@ class RealRobot:
                 self.command(cmd.get_map_all(self.state.map_head_id))
 
     def _handle_msg(self, tls, payload: bytes):
+        """Atiende un mensaje del robot. Devuelve False si hay que cortar (login de otro robot)."""
         if payload.strip() == b"libuwsc":
             ws.send(tls, b"libuwsc")
             return
+        # solo la conexión en uso cambia el estado; las demás (otro robot que aún no ha hecho login,
+        # una conexión vieja) solo pueden hacer login o mantenerse vivas
+        in_use = self._sock is tls
         # Frame de mapa (binario, no JSON): syn_no_cache con zlib comprimido.
         if b"\x78\x9c" in payload and (b"syn_no_cache" in payload
                                        or b"sweeper-map" in payload):
+            if not in_use:
+                return
             try:
-                m = cmap.decode_map(payload)
-                self.map = m
-                self.map_empty = False
-                self._got_map = True
-                self.pose = m.get("robot")
-                self._accumulate_trail(m)
+                m = cmap.hide_placeholders(cmap.decode_map(payload), self.state)
+                path = self._take_path(m)
                 cells = m.get("cells_b64")
                 zsig = json.dumps(m.get("stored_zones", []), sort_keys=True)
-                if cells != self._last_cells or zsig != self._last_zones:
-                    # cambió la rejilla o las zonas guardadas: mapa completo
+                with self._lock:
+                    # decodificar lleva un rato: si mientras tanto el robot ha reconectado, este mapa es
+                    # de la conexión vieja y no debe pisar el de la nueva ni darlo por recibido
+                    if self._sock is not tls:
+                        return
+                    self.map = m
+                    self.map_empty = False
+                    self._got_map = True
+                    self.pose = m.get("robot")
+                    self._accumulate_trail(m)
+                    self._use_path(m, path)
+                    changed = cells != self._last_cells or zsig != self._last_zones
                     self._last_cells = cells
                     self._last_zones = zsig
-                    self.log(f"  [robot] mapa: {m['name']} "
-                             f"{m['bbox'][2]}x{m['bbox'][3]} ({len(m['rooms'])} hab.)")
+                if changed:
+                    # cambió la rejilla o las zonas guardadas: mapa completo
+                    # al limpiar, la rejilla cambia en cada mapa (celdas ya limpiadas) y el firmware
+                    # crea segmentos temporales sin nombre: solo se registra si cambia el mapa en sí
+                    # (nombre, tamaño o habitaciones con nombre). Antes llenaba el registro (#30)
+                    named = sum(1 for r in m["rooms"] if r.get("named", True))
+                    msig = (m["name"], m["bbox"][2], m["bbox"][3], named)
+                    if msig != getattr(self, "_last_map_log", None):
+                        self._last_map_log = msig
+                        self.log(f"  [robot] mapa: {m['name']} {m['bbox'][2]}x{m['bbox'][3]} "
+                                 f"({named} hab.)")
                     self._notify_map()
                 elif self.pose:
                     # misma rejilla y zonas, solo se movió el robot: push ligero de pose
                     self._notify_pose()
             except ValueError as e:
                 if "vac" in str(e).lower():         # robot sin mapa (borrados todos): limpia
-                    self._set_no_map()
+                    self._set_no_map(tls)
                 else:
                     self.log(f"  [!] mapa no decodificado: {e}")
             except Exception as e:
@@ -609,6 +846,15 @@ class RealRobot:
         c = self.cfg
 
         if service.endswith("auth/login"):
+            if not c.configured:
+                # nunca responder con la identidad de ejemplo (DID 123456): el robot la guarda en su
+                # configuración y pierde la suya (#14, firmware S3.3.10 del 3890)
+                self.log("  [robot] LOGIN sin identidad real del robot: no se responde (se espera a "
+                         "aprenderla o a que la configures)")
+                return
+            if not self._is_our_robot(msg.get("content")):
+                return False
+            self._take_session(tls)
             self.log("  [robot] LOGIN")
             resp = {"code": 0, "traceId": trace,
                     "service": "sweeper-robot-center/auth/login",
@@ -620,7 +866,9 @@ class RealRobot:
                         "BIND_LIST": f"[\"{c.userid}\"]"},
                         "clientType": "ROBOT", "id": str(c.did), "resetCode": 0}}
             ws.send(tls, json.dumps(resp))
-            self.state.online = True
+            with self._lock:
+                if self._sock is tls:
+                    self.state.online = True
             # arranca las consultas (mapa, estado, consumibles, horarios…) YA tras el login: algunos
             # modelos (p. ej. 4690) NO envían report_data solos al conectar, así que sin esto no
             # habría estado/mapa/consumibles hasta forzar un cambio de mapa (issue #1, @teosoft0).
@@ -631,6 +879,9 @@ class RealRobot:
         if service == "heart-beat":
             ws.send(tls, json.dumps({"code": 0, "traceId": trace,
                                      "service": "heart-beat", "result": _now_ms()}))
+            return
+
+        if not in_use:
             return
 
         if service.endswith("device/report_data"):
@@ -661,10 +912,20 @@ class RealRobot:
         ws.send(tls, json.dumps({"code": 0, "traceId": trace,
                 "service": service.split("?")[0], "result": True}))
 
-    def _apply_report(self, data: dict):
-        """Estado del robot: report_data, o to_bind con control=status (6090)."""
+    def _apply_report(self, data: dict, query: bool = True):
+        """Estado del robot: report_data, o to_bind con control=status (6090). `query=False` (modo
+        cloud): sin consultas propias, que las hace la app oficial."""
         prev = self.state.state
-        self.state.update_from_report(data)
+        self.state.update_from_report(data, getattr(self.cfg, "project_type", None))
+        # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
+        # (workMode 10), ignora la pausa y se va a buscar la base. Lo único que lo para es cancelar
+        # la vuelta, así que se envía sola (#37, @Nachox07). Sirve para la web y para HA.
+        # Lo mismo si pasa a 10 justo después de la pausa, sin esperar a que vuelva.
+        if (((self.state.state == "returning" and prev != "returning") or self._ignores_pause())
+                and time.time() - getattr(self, "_pause_ts", 0.0) < self.PAUSE_TO_RETURN_S):
+            self._pause_ts = 0.0
+            self.log(f"  [robot] la pausa no lo detuvo (workMode {self.state.work_mode}): cancelo la vuelta")
+            self.command(cmd.cancel_home())
         if self.state.state != prev:
             wm = data.get("workMode")
             self.log(f"  [robot] estado -> {self.state.state} "
@@ -679,6 +940,14 @@ class RealRobot:
             if self.state.state == "idle" and wm not in (0, 1, None):
                 self.log(f"  [robot] AVISO: workMode={wm} no reconocido -> 'inactivo'. "
                          f"Si estás mapeando o limpiando, apúntalo para mapearlo.")
+        elif data.get("workMode") is not None and data.get("workMode") != getattr(self, "_last_wm", None) \
+                and getattr(self, "_last_wm", None) is not None:
+            # cambio de workMode sin cambio de estado (p. ej. 1 -> 10 al acabar las habitaciones en el
+            # 7090): una línea por cambio, para poder distinguir fases que HA ve igual (#37)
+            self.log(f"  [robot] workMode {self._last_wm} -> {data.get('workMode')} "
+                     f"(sigue {self.state.state})")
+        if data.get("workMode") is not None:
+            self._last_wm = data.get("workMode")
         # faultCode nuevo: se registra en el log para ir construyendo el diccionario de
         # errores. 0 = sin fallo; 21xx = avisos de estación normales al cargar (se omiten).
         try:
@@ -687,47 +956,52 @@ class RealRobot:
             code = 0
         if code != self._last_fault_log:
             self._last_fault_log = code
-            if code and not (2100 <= code <= 2199):
+            if code and not is_notice(code):
                 known = WARN_MESSAGES.get(code)
                 if known:
                     self.log(f"  [robot] faultCode={code} ({known})")
                 else:
                     self.log(f"  [robot] AVISO: faultCode={code} SIN traducir. Si sabes qué "
                              f"error muestra la app de Cecotec, repórtalo para el diccionario.")
-        self._query_startup()
+        if query:
+            self._query_startup()
         self._notify()
+
+    def _note_ack(self, data: dict):
+        """Guarda cuándo contestó el robot a cada orden, y avisa en el registro si la rechazó."""
+        ctrl, res = data.get("control"), data.get("result")
+        if not ctrl or res is None:
+            return
+        self.__dict__.setdefault("acks", {})[ctrl] = (time.time(), res)
+        if ctrl == "device_ctrl" and data.get("ctrltype") == 1:
+            self.__dict__.setdefault("calib_acks", []).append(res)
+        if res not in (0, "0", True):
+            self.log(f"  [robot] AVISO: respondió result={res} a {ctrl}")
 
     def _parse_ack(self, data: dict):
         """Respuestas de get_* que traen datos de estado."""
         ctrl = data.get("control")
+        self._note_ack(data)
         changed = False
         if ctrl == "get_quiet":
-            q = (data.get("quiet_list") or [{}])[0]
-            if q:
-                self.state.quiet = {"is_open": q.get("is_open", 0),
-                                    "begin_time": q.get("begin_time", 1320),
-                                    "end_time": q.get("end_time", 420)}
+            wins = [{"is_open": q.get("is_open", 0), "begin_time": q.get("begin_time", 1320),
+                     "end_time": q.get("end_time", 420)} for q in data.get("quiet_list") or [] if q]
+            if wins or data.get("quiet_list") == []:        # vacía: se han borrado todas en la app
+                self.state.quiet = dict(wins[0]) if wins else {"is_open": 0, "begin_time": 1320, "end_time": 420}
+                self.state.quiet_list = wins
                 changed = True
         elif ctrl == "get_consumables":
             self.state.consumables = {k: data.get(k) for k in
                                       ("main_brush", "side_brush", "filter", "dishcloth")}
             changed = True
         elif ctrl == "get_upgrade_config":
-            reported = 1 if data.get("auto_upgrade") else 0
-            # el robot tiende a REACTIVAR las actualizaciones automáticas al reconectar; si difieren
-            # de la preferencia (ota_enforce, la fija app.py; por defecto OFF), se reaplican.
-            enforce = getattr(self, "ota_enforce", None)
-            if enforce is not None and reported != enforce:
-                self.command(cmd.set_upgrade(bool(enforce)))
-                self.state.auto_upgrade = enforce
-                self.log(f"  [robot] OTA reaplicado a {'ON' if enforce else 'OFF'} "
-                         f"(el robot lo había puesto en {'ON' if reported else 'OFF'})")
-            else:
-                self.state.auto_upgrade = reported
+            self._diag["ota"] = 4
+            self._keep_ota(1 if data.get("auto_upgrade") else 0)
             changed = True
         elif ctrl == "getOrder6090":
             self.orders = data.get("orders", []) or []
             self.log(f"  [robot] horarios guardados en el robot: {len(self.orders)}")
+            self._purge_stale_oneoffs()
             self._notify_orders()
         elif ctrl == "get_voice":
             self.state.voice = {"voiceMode": data.get("voiceMode", 1),

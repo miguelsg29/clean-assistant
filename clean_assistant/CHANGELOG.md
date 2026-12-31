@@ -1,5 +1,236 @@
 # Changelog
 
+## 0.42.1
+- **El sonido y el volumen del robot se leen también después de reiniciar Clean Assistant.** Hasta ahora Ajustes podía
+  mostrar otro valor.
+- **Mover el robot con el mando ya no deja en Actividad una limpieza de 0 m²**, ni tampoco una puesta en marcha que se
+  cancela en menos de un minuto.
+- **El código 2006 ya no se muestra como error.** El robot lo manda un segundo al arrancarlo con su botón fuera de la base.
+
+## 0.42.0
+Lo que tenía la app oficial y aún faltaba en Clean Assistant, todo en **Ajustes**:
+- **Calibrar el robot.** Hay que sacarlo de la base y dejarlo en un suelo plano; al acabar, apágalo y enciéndelo.
+- **Varias franjas de «No molestar».** Antes solo se veía una, y al cambiarla desde Clean Assistant o Home Assistant se
+  borraban las demás creadas en la app.
+- **Idioma de la voz.** El robot no dice qué idioma es cada número: hay que probarlos.
+- **Nombre del robot**, para Clean Assistant y Home Assistant.
+- **Recordatorio de cambiar la bolsa de la base**, cada los días que elijas. Está desactivado hasta que pongas un plazo;
+  al activarlo aparece también en Home Assistant.
+
+Además, al mover el robot con el mando pone «Control manual» en vez de «Limpiando».
+
+Calibrar, las franjas y el idioma de la voz son para los Conga del puerto 9090.
+
+## 0.41.1
+- **Cloud + Local: abrir «Mapas» en la app oficial ya no mezcla los mapas.** Clean Assistant tomaba la vista previa de
+  otro mapa por el actual y añadía sus zonas prohibidas al activo. Si tienes varios mapas y usas ese modo, revisa que
+  no te haya aparecido alguna zona de más.
+- **Las actualizaciones automáticas del robot se comprueban en cada conexión**, y también en Cloud + Local. El robot
+  podía reactivarlas por su cuenta y Clean Assistant las seguía mostrando desactivadas.
+
+## 0.41.0
+- **Aviso cuando una limpieza programada se deja habitaciones**, por ejemplo por una puerta cerrada: hasta ahora el
+  robot volvía a la base sin decir nada. Sale en la pestaña Actividad y como notificación de Home Assistant, que se
+  retira sola cuando la siguiente las limpia todas. No avisa si mandas tú el robot a la base.
+- **Al reiniciar Clean Assistant, el robot ya no sale un minuto como «inactivo» en Home Assistant** estando en la base.
+
+## 0.40.0
+- **Varios robots en una sola instalación (experimental, de momento solo con Docker).** Para los que usan el puerto
+  9090: cada uno con su mapa, historial, horarios y entidades en Home Assistant, y un selector arriba para pasar de uno
+  a otro. El README explica cómo añadirlos. En el add-on de Home Assistant todavía no se puede. Gracias a
+  @jguillen-lab (#48, #64, #65).
+- **Con un solo robot no cambia nada:** mismos datos, mismas entidades y misma dirección.
+
+## 0.39.12
+- **Tras reiniciar, Home Assistant conserva los m² y el tiempo de la última limpieza**, en vez de mostrar 0. Gracias a
+  @NotasAnte (#68).
+- **Conga 3xxx/4xxx: dos sensores nuevos en Home Assistant, «Potencia (robot)» y «Agua (robot)»**, con el nivel que
+  informa el robot. Puede no coincidir con el que pediste. Gracias a @NotasAnte (#67).
+- El Conga 5090 funciona con el backend `legacy`: confirmado por @lqtx (#69).
+
+## 0.39.11
+- **Conga 3xxx/4xxx: la succión «Eco» pasa a llamarse «Sin succión»**, porque en un 4090 apaga el ventilador y solo
+  giran los cepillos. Las automatizaciones de Home Assistant que usan «Eco» siguen funcionando. Gracias a
+  @carlosinfantes y @NotasAnte (#63).
+- **En esos modelos, los horarios nuevos ya no proponen «Eco»** para dormitorios y suelos de madera, sino «Normal».
+  Los que ya tenías no se tocan: **revísalos**, porque las habitaciones en «Eco» pueden estar quedándose sin aspirar.
+
+## 0.39.10
+- **Conga 3890 Ultra: el porcentaje de batería ya es el real.** Marcaba 50 % cuando estaba agotada. Los ciclos, el
+  consumo y la velocidad de carga ya guardados se convierten solos. Gracias a @gmontojo (#66).
+
+## 0.39.9
+- **Conga 3890 Ultra: al limpiar por habitación en «Fregado», el robot recibe ese modo y el nivel de agua elegido.**
+  Antes se le mandaba siempre «sin agua». Gracias a @gmontojo por las capturas (#30).
+- **Conga 4090: una limpieza completa acabada ya no sigue saliendo como «limpiando»** con el robot en la base. Gracias
+  a @carlosinfantes (#63).
+- El aviso 513 ya tiene texto («No pudo llegar al destino»), y en los Conga antiguos se avisa en el registro si el
+  robot no guarda todas las zonas prohibidas: un 4090 solo admite 10. Hay notas nuevas en `docs/conga-4090.es.md`.
+- Preparación interna para manejar varios robots, sin cambios si tienes uno. Gracias a @jguillen-lab (#48).
+
+## 0.39.8
+- **La imagen del mapa en Home Assistant muestra cada habitación con su color y su nombre.** Antes, tras una limpieza
+  completa, salía toda gris. También es más grande y se lee bien con el tema claro y el oscuro. Gracias a @NotasAnte.
+- **Home Assistant conserva las habitaciones mientras el robot está en un mapa temporal** (por ejemplo, si se pierde a
+  media limpieza). Hasta que lo guardes o lo descartes, sus botones de habitación no hacen nada, para no limpiar donde
+  no toca. Gracias a @NotasAnte (#12).
+- **Arreglado: una orden enviada justo mientras se contestaba al robot podía cortar la conexión** (`RECORD_LAYER_FAILURE`
+  en el registro). Gracias a @jguillen-lab.
+- **Conga 7090: la pausa ya debería detenerlo cuando ha acabado las habitaciones** y va a volver a la base. Gracias a
+  @Nachox07 por las pruebas (#37). Queda parado, no en pausa: «Reanudar» no continúa esa limpieza.
+- Preparación interna para manejar varios robots, sin cambios si tienes uno. Gracias a @jguillen-lab (#48).
+
+## 0.39.7
+- **Arreglado: algunas limpiezas se guardaban en Actividad sin sus habitaciones o como «Toda la casa».** Pasaba si un
+  aviso (por ejemplo, «Depósito de agua bajo») llegaba justo cuando empezaba la limpieza.
+- Mientras el robot vuelve a la base, encima del mapa se ven los m² y el tiempo de esta limpieza, no los de la anterior.
+
+## 0.39.6
+- **Limpiar alrededor de uno o varios puntos** (pestaña Zonas), como el modo «Punto» de la app oficial: tocas el mapa
+  y el robot limpia unos 2 × 2 m alrededor de cada punto. En los Conga de nueva generación.
+- **La zona que se está limpiando se ve en el mapa** mientras dura «Limpiar una zona ahora».
+- **El icono del robot sigue la línea de su recorrido**, y la línea se va dibujando detrás de él. Antes saltaba en
+  recto hasta el final. El recorrido se actualiza cada 5 segundos.
+
+## 0.39.5
+- **Arreglado: «Limpiar una zona ahora» ya arranca en los Conga de nueva generación** (comprobado en un 8090). Faltaba
+  pedirle, como hace la app oficial, que cargue el mapa activo para la zona.
+
+## 0.39.4
+- **«Limpiar una zona ahora»: la zona se manda como lo hace la app oficial**, según una captura hecha con un Conga
+  8090. Con la 0.39.3 el robot la aceptaba pero no salía de la base.
+- **Recorrido en el mapa:** mientras limpia, se le pide al robot su camino completo cada 15 segundos y se dibuja ese,
+  en vez de unir con rectas unas pocas posiciones. Si tu modelo no lo manda, se sigue viendo como antes.
+
+## 0.39.3
+- **«Limpiar una zona ahora» seguía sin arrancar con la 0.39.2** en un Conga 8090: el robot recibía la zona pero no
+  salía de la base. Ahora se espera a que confirme cada paso, se insiste con el arranque y, si aun así no sale, se
+  avisa del error y su respuesta queda en el registro. Si no te arranca, abre un issue con el informe de diagnóstico.
+- **Estado correcto al limpiar una zona, en Bordes o en Espiral** en los Conga de nueva generación: aparecía
+  «inactivo» mientras limpiaban. En una zona, pausar y reanudar usan ahora la orden de ese modo.
+
+## 0.39.2
+- **Arreglado: «Limpiar una zona ahora» no hacía nada** en los Conga de nueva generación (3890 a 9090). Faltaba
+  poner el robot en modo Área y arrancar ese modo. Si el robot no confirma la zona, no arranca y se avisa.
+- **Recorrido en el mapa, en pruebas:** mientras limpia, se le pide al robot su posición más a menudo, para que la
+  línea se parezca más al camino real. Si su mapa trae el recorrido completo, se dibuja ese.
+
+## 0.39.1
+- **Arreglado: la interfaz decía «Sin conexión» y no se actualizaba** (ni mostraba en el mapa las zonas prohibidas)
+  si tu usuario de Home Assistant lleva tilde, ñ u otra letra no inglesa. Lo causaba una versión del servidor web
+  incluida en la 0.39.0. El robot y las entidades de Home Assistant seguían funcionando, y las zonas prohibidas
+  seguían guardadas.
+
+## 0.39.0
+**Nuevo**
+- **Limpiar una zona ahora** (pestaña Zonas): dibuja un rectángulo en el mapa y el robot limpia solo ahí, sin
+  guardar la zona. En los Conga; si en tu modelo no arranca, cuéntalo en un issue.
+- **Limpiar lo que toca** (pestaña Limpieza): las habitaciones que llevan los días que elijas sin limpiarse,
+  según el registro de actividad. También como botón en Home Assistant.
+- **Copias automáticas** de mapas, nombres de habitación, zonas y horarios: una al día y otra antes de borrar
+  mapas, guardar un mapa nuevo o importar. Se restauran en Ajustes → Copia de seguridad.
+- **Informe de diagnóstico** (Ajustes): versión, modelo, estado y registro sin datos privados, para adjuntarlo a
+  un issue.
+- **Habitaciones sin nombre:** un mapa guardado cuyas habitaciones no tienen nombre ahora las muestra como
+  «Habitación N», y se pueden elegir y renombrar. Antes no aparecían (#52).
+- El aviso de «mapa nuevo sin guardar» explica qué pierdes al guardarlo y cuándo conviene descartarlo.
+
+**Arreglado**
+- **Un corte de luz ya no borra tus datos.** Los ficheros se guardan de una vez y, si uno está dañado, se
+  recupera su última copia. Antes se leía como vacío y el siguiente guardado borraba el resto.
+- **Una conexión muda ya no bloquea al robot:** un escáner de puertos o un robot que se apagaba al conectar
+  dejaban esperando a todos los demás en el 9090.
+- Un robot que se apaga o pierde el WiFi se marca como desconectado en alrededor de un minuto. Antes podía
+  seguir «conectado».
+- **Horarios que dejaban de saltar** (3090/4090 y Rowenta): un error suelto paraba para siempre el bucle que los
+  lanza. Ahora se registra y sigue.
+- **Modo Cloud + Local:** se avisa del mapa nuevo sin guardar, se lee el estado del 6090 y funciona el arreglo de
+  la pausa del 7090. Hasta ahora solo iba en modo Local.
+- La opción `DEFAULT_MODE` de la configuración no se aplicaba.
+
+**Docker:** `docker-compose.yml` publica también los puertos 8001, 8002 y 8006 (sin ellos el robot dependía de
+la nube al arrancar) y pone la zona horaria con `TZ` (Europe/Madrid por defecto). Si tienes tu propio compose,
+añádelos.
+
+**Por dentro:** el estado de cada robot va agrupado, primer paso para varios robots en una instalación, gracias a
+@jguillen-lab (#48, #53). Alpine 3.23, versiones fijas de las dependencias, opciones del add-on explicadas en
+español e inglés, y la CI construye y arranca las dos imágenes.
+
+## 0.38.4
+- **Mapas grandes que no se mostraban («Error -5 … truncated stream»).** El robot parte los mensajes
+  grandes en varios trozos (el mapa tras un buen rato limpiando, o la lista de mapas cuando hay muchos) y
+  Clean Assistant solo leía el primero. Ahora los junta, en modo Local y en la pasarela a la nube.
+  Gracias a @ampueron (#52).
+- **Registro:** cada cambio de `workMode` se anota aunque el estado de HA no cambie (p. ej.
+  «workMode 1 -> 10 (sigue cleaning)»), para estudiar la pausa del 7090 al acabar las habitaciones (#37).
+
+## 0.38.3
+- **Clean Assistant ya no da la identidad de tu robot a otro.** En el login se comprueba el número de serie
+  (`sn`) que envía el robot: si es de otro robot, no se le responde y se avisa en el registro. Si te falta
+  la MAC (p. ej. robot en otra VLAN), se aprende del propio robot. **Si tras actualizar el robot no conecta
+  y el registro dice «LOGIN de otro robot», revisa `ROBOT_SN`.** Gracias a @jguillen-lab (#48, #51).
+- **Reconexiones más fiables:** una conexión nueva al 9090 ya no le quita el sitio a la del robot antes del
+  login, y una conexión vieja que se cierra tarde ya no lo marca como desconectado (#51).
+- **`MQTT_NODE`** (instalación con Docker): nombre propio en los topics para tener varias instalaciones en
+  el mismo broker. Sin definir, todo sigue igual (`conga8090`) (#51).
+- **Área y tiempo en HA:** al cortar una limpieza, los sensores conservan el último valor en vez de bajar a
+  0 m² / 0 min. Gracias a @NotasAnte (#50).
+- README del backend legacy: códigos 21xx de la base, habitación actual por posición y una rareza de
+  «ir a un punto». Gracias a @NotasAnte (#49).
+
+## 0.38.2
+- **La pausa ya no manda el robot a la base.** Al final de una limpieza, algunos firmwares (7090) pasan a
+  «volviendo a la base» tras pausar. Si eso ocurre en los 15 s siguientes a una pausa, Clean Assistant
+  cancela la vuelta solo, desde HA o desde el panel. Gracias a @Nachox07 (#37).
+- **Backend legacy (3090/3490/4090) probado en vivo en un 4090 real**, y nueve mejoras de @NotasAnte (#12):
+  - Cada entidad de HA lleva el bloque completo del dispositivo (adiós a `sensor.localhost_*`) (#38).
+  - Si el robot rechaza una orden como no soportada, la web ya no muestra el valor como aplicado (#43).
+  - Se ocultan en el legacy los controles que no hacen nada (mopa, limpieza doble…) (#44).
+  - Se detecta antes cuando el robot desaparece de la red (keepalive TCP) (#45).
+  - Habitación actual según la posición del robot en el mapa (#46).
+  - Seguridad: los textos del robot y de la API se escapan en la web (#40) y los mapas comprimidos tienen
+    un tamaño máximo al descomprimirse (#41).
+  - Contraseña opcional para la web y la API con `UI_PASSWORD` (solo instalación con Docker; el add-on
+    no cambia) (#42).
+  - `tools/conga_wifi.py`: dar la Wi-Fi a un Conga antiguo sin la app de Cecotec (#39).
+
+## 0.38.1
+- **Aviso en el primer arranque:** si Clean Assistant cambia ajustes del robot al configurarse
+  (actualizaciones automáticas desactivadas y vaciado de la base tras cada limpieza), la web lo avisa una
+  vez y explica dónde cambiarlos (#14).
+- **Horarios de la app oficial sin nombre:** se muestran como «App · 13:17» en vez del número interno
+  («Horario 1795954623»); los ya importados se renombran solos (#30).
+- README y ROADMAP al día: 3890 Ultra, 7090 IA y 6090 con su `project_type`.
+
+## 0.38.0
+- **Importante: Clean Assistant ya no responde al robot con una identidad de ejemplo.** Si aún no
+  conocía la identidad real del robot y la nube no respondía, contestaba al login con el DID de ejemplo, y
+  algún firmware (3890 S3.3.10) lo guardaba pisando el suyo. Ahora espera a aprenderla. Gracias a
+  @erepiso (#14).
+- **Conga 3890 y 3890 Ultra: «sin agua» ya no pide la mopa.** En estos modelos, «sin agua» dentro de un
+  horario o plan es `0` (no `10`); con 10 el robot daba el aviso 522. Gracias a @erepiso y @nmantonio (#14).
+- **Los horarios creados en la app oficial ya no se reescriben al conectar.** Llegan sin nombre y se
+  volvían a subir en cada conexión, cambiando el agua y perdiendo su zona. Ahora se reconocen también por
+  su número y se conserva su zona.
+- **Actividad y «Habitación actual»** con robots que no informan la habitación que limpian (3890 Ultra):
+  se usan las habitaciones pedidas, también si la limpieza se lanza desde la app oficial (#30).
+- **Los horarios temporales de limpieza por habitación** que quedaban en el robot tras un reinicio se
+  retiran solos (solo los creados por Clean Assistant) (#30).
+- **Home Assistant:** el autodiscovery solo publica las configuraciones que cambian, el estado ya no
+  alterna «en la base»/«inactivo» varias veces por segundo al terminar de cargar (el cambio entre esos dos
+  se publica si dura 60 s) y `workMode=4` se muestra como «en pausa» (3890).
+- El registro ya no repite el mapa cada 10 s mientras limpia: solo cuando cambia el mapa en sí.
+
+## 0.37.7
+- **Conga 3890 Ultra (`CECOTECCRL20S-2001`): limpieza por habitación sin mopa.** Sin mopa, el robot no
+  ejecutaba el horario inmediato; ahora usa la orden directa `setRoomCleanPlan` con la misma forma que su
+  app oficial. Gracias a @gmontojo por el análisis con la app oficial (#30).
+- **Estado más estable:** los mensajes del robot que traen solo parte del estado (sin carga o sin modo)
+  ya no lo ponen en «inactivo»; se conserva el último valor. Arregla el parpadeo limpiando/inactivo y que
+  casi nunca saliera «en la base».
+- **Home Assistant:** al cambiar la identidad del robot ya no queda un aspirador duplicado huérfano, y el
+  autodiscovery solo se republica cuando cambian las habitaciones (antes, cada 10 s).
+
 ## 0.37.6
 - **Mapa en vivo de la web: el robot se desliza en vez de saltar.** El robot informa su posición cada
   10–20 s; antes el punto se quedaba quieto y saltaba, ahora recorre el camino durante ese mismo

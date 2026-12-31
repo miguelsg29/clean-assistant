@@ -1,0 +1,69 @@
+configuration:
+  BACKEND:
+    name: "Robot type"
+    description: "new: Conga 3890, 4690, 6090, 7090, 8090, 9090. legacy: Conga 3090, 3490, 4090. robeye: Rowenta X-plorer Serie 80. tuya: Tuya-based Congas (8290)."
+  ROBOT_IP:
+    name: "Robot IP (robeye and tuya only)"
+    description: "Leave it empty to find the robot on your network."
+  TUYA_DEVICE_ID:
+    name: "Tuya device ID (tuya only)"
+    description: "The robot's Tuya device ID."
+  TUYA_LOCAL_KEY:
+    name: "Tuya local key (tuya only)"
+    description: "16 characters. Treat it like a password and never post it."
+  TUYA_VERSION:
+    name: "Tuya protocol version (tuya only)"
+    description: "3.3 for the Conga 8290."
+  ROBOT_DID:
+    name: "Robot ID (DID)"
+    description: "Leave it at 0: Clean Assistant learns it from the robot."
+  ROBOT_USERID:
+    name: "Account ID"
+    description: "Leave it at 0: it is set automatically."
+  ROBOT_SN:
+    name: "Serial number"
+    description: "Leave it as it is: it is learned from the robot."
+  ROBOT_MAC:
+    name: "Robot MAC"
+    description: "Leave it as it is: it is learned from the robot."
+  FACTORY_ID:
+    name: "Factory ID"
+    description: "1003 for Cecotec. No need to change it."
+  PROJECT_TYPE:
+    name: "Model code"
+    description: "Learned from the robot. It decides the model name and how rooms are cleaned."
+  MQTT_HOST:
+    name: "MQTT broker"
+    description: "Leave it empty to use Home Assistant's broker (Mosquitto)."
+  MQTT_PORT:
+    name: "MQTT port"
+    description: "Only with an external broker."
+  MQTT_USER:
+    name: "MQTT user"
+    description: "Only with an external broker."
+  MQTT_PASS:
+    name: "MQTT password"
+    description: "Only with an external broker."
+  AUTH_JWT:
+    name: "Login token (JWT)"
+    description: "Leave it empty: it is generated automatically."
+  DEFAULT_FAN:
+    name: "Default suction"
+    description: "Used until you choose another one in Clean Assistant or Home Assistant."
+  DEFAULT_WATER:
+    name: "Default water level"
+    description: "Used until you choose another one."
+  DEFAULT_MOP:
+    name: "Default mop vibration"
+    description: "Used until you choose another one."
+  DEFAULT_MODE:
+    name: "Default cleaning mode"
+    description: "Used until you choose another one."
+network:
+  9090/tcp: "Robot control"
+  8001/tcp: "What the robot looks for on boot (OTA)"
+  8002/tcp: "Cleaning history from the robot"
+  8006/tcp: "Cleaning history from the robot"
+  4010/tcp: "Older Congas (legacy): commands"
+  4030/tcp: "Older Congas (legacy): map"
+  4050/tcp: "Older Congas (legacy): time"

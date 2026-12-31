@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import copy
+import gzip
 import hashlib
 import json
 import math
@@ -13,20 +14,26 @@ import re
 import tempfile
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
+
+from conga_core import jsonstore
 
 
 def atomic_json(path: str | Path, data: dict) -> None:
-    """Replace a JSON file only after its complete contents reach disk."""
+    """Replace a JSON file (compressed if it ends in .gz) only once its complete contents reach disk."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    content = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    if path.suffix == ".gz":
+        content = gzip.compress(content, 6, mtime=0)
     fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        jsonstore._replace(temporary, str(path))
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -34,8 +41,7 @@ def atomic_json(path: str | Path, data: dict) -> None:
 
 def valid_map(data: object) -> bool:
     """Require a real, complete, nonempty decoded grid before replacing a good copy."""
-    if (not isinstance(data, dict) or data.get("sample") or data.get("no_map")
-            or data.get("_cached")):
+    if not isinstance(data, dict) or data.get("sample") or data.get("no_map"):
         return False
     bbox = data.get("bbox")
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
@@ -103,12 +109,12 @@ class MapHistory:
         self.directory = Path(path).with_suffix("")
         self.retention_per_map = max(1, retention_per_map)
         self.max_maps = max(1, max_maps)
+        self.failed = False           # already warned that saving fails
         self._lock = threading.RLock()
         self._maps: dict[str, list[dict]] = {}
         self._grid_windows: dict[str, float | None] = {}
         try:
-            with open(path, encoding="utf-8") as stream:
-                saved = json.load(stream)
+            saved = jsonstore.load(path, {})
             if saved.get("schema_version") == 2 and isinstance(saved.get("maps"), dict):
                 for key, versions in saved["maps"].items():
                     if not isinstance(versions, list):
@@ -205,14 +211,14 @@ class MapHistory:
             if entry is None:
                 return None
             try:
-                with self._snapshot_path(map_id, version).open(encoding="utf-8") as stream:
+                with gzip.open(self._snapshot_path(map_id, version), "rt", encoding="utf-8") as stream:
                     snapshot = json.load(stream)
                 if (snapshot.get("map_id") == map_id and snapshot.get("version") == version
                         and valid_map(snapshot.get("map")) and _fingerprint(snapshot["map"]) == version):
                     return snapshot
-            except (OSError, ValueError, AttributeError):
-                pass
+            except (OSError, EOFError, zlib.error, ValueError, AttributeError):
+                pass            # damaged or missing file
             return None
 
     def _snapshot_path(self, map_id: int, version: str) -> Path:
-        return self.directory / f"{map_id}-{version}.json"
+        return self.directory / f"{map_id}-{version}.json.gz"

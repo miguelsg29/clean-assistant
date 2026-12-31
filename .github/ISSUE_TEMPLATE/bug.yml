@@ -1,0 +1,58 @@
+name: "Problem / Problema"
+description: "Something doesn't work as expected / Algo no funciona como debería"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Spanish. **Never post the Tuya local key, passwords or the robot's identity file.**
+        Escribe en español o en inglés. **No publiques nunca la local key de Tuya, contraseñas ni el archivo de identidad del robot.**
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happens? / ¿Qué pasa?"
+      description: "What you did, what you expected and what happened instead / Qué hiciste, qué esperabas y qué pasó"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: "Robot model / Modelo del robot"
+      placeholder: "Conga 7090"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Clean Assistant version / Versión"
+      description: "At the bottom of the interface / Al pie de la interfaz"
+      placeholder: "v0.39.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: "Installation / Instalación"
+      options:
+        - "Home Assistant (add-on / app)"
+        - "Docker"
+        - "Other / Otra"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: "Mode / Modo"
+      options:
+        - "Local"
+        - "Cloud + Local"
+        - "legacy (3090 / 3490 / 4090)"
+        - "robeye (Rowenta)"
+        - "tuya (8290…)"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: "Diagnostic report / Informe de diagnóstico"
+      description: "Settings → Diagnostic report (v0.39.0 or later). It removes private data, but have a look first. / Ajustes → Informe de diagnóstico (desde la v0.39.0). Quita los datos privados, pero dale un vistazo antes."
+      render: text

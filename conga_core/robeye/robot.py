@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 from .. import commands as cmd
+from .. import jsonstore
 from .. import map as cmap
 from ..state import RobotState, WARN_MESSAGES
 
@@ -970,20 +971,10 @@ class RobEyeRobot:
 
     @staticmethod
     def _load_json(path: str, default):
-        try:
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return default
+        return jsonstore.load(path, default, kind=type(default) if default is not None else None)
 
     def _save_json(self, path: str, data):
-        try:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
-            os.replace(tmp, path)
-        except Exception as e:
-            self.log(f"  [robeye] no se pudo guardar {os.path.basename(path)}: {e}")
+        jsonstore.save(path, data, log=self.log)
 
     def _fire(self, cb):
         if cb:

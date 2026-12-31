@@ -48,7 +48,9 @@ DUST_FREQ_REV = {v: k for k, v in DUST_FREQ.items()}
 # ver backend/static/index.html); en el backend nuevo eso hacía que elegir "Máx" apagara
 # realmente la succión. Ver MqttBridge.legacy / self._fan_labels (__init__).
 FAN_LABELS_NEW = {"Off": "Off", "Eco": "Eco", "Normal": "Normal", "Turbo": "Turbo"}
-FAN_LABELS_LEGACY = {"Off": "Máx", "Eco": "Eco", "Normal": "Normal", "Turbo": "Turbo"}
+# "Eco" en la gen. legacy apaga el ventilador y solo giran los cepillos: medido en un 4090 05423 y
+# comprobado de oído en un 05421 (#63)
+FAN_LABELS_LEGACY = {"Off": "Máx", "Eco": "Sin succión", "Normal": "Normal", "Turbo": "Turbo"}
 # vida de cada consumible en horas: la MISMA que la interfaz web (index.html, CONS)
 CONSUMABLE_LIFE_H = {"main_brush": 300, "side_brush": 220, "filter": 100, "dishcloth": 160}
 # robeye (Rowenta): 4 niveles distintos; el «Off» de CA es su «Super Silent»
@@ -76,6 +78,9 @@ CONGA_MODELS = {
 }
 
 
+DEFAULT_NODE = "conga8090"
+
+
 def _safe_id(s) -> str:
     """El object_id de los topics de descubrimiento MQTT solo admite [a-zA-Z0-9_-]; HA rechaza
     'ñ', tildes o espacios (p. ej. un horario llamado 'Baño matrimonio'). Sustituye lo no
@@ -97,16 +102,25 @@ def _hhmm_to_min(hhmm) -> int:
     return int(h) * 60 + int(m)
 
 
+def main_node(env) -> str:
+    """Nombre en los topics del robot principal: MQTT_NODE o el de siempre."""
+    return _safe_id((env("MQTT_NODE") or "").strip()) or DEFAULT_NODE
+
+
 class MqttBridge:
     """Puente Home Assistant. `rooms_provider` devuelve {room_id: {'name': ...}}
     (habitaciones del mapa vivo); `map_head_id` es un callable -> int."""
 
     def __init__(self, robot, schedules, env, map_head_id, rooms_provider, log=print,
-                 persist=None):
+                 persist=None, node=None, other_uids=()):
+        """`node`: nombre en los topics de un robot que no es el principal (#48); sin él, el de siempre.
+        `other_uids`: dispositivos de los demás robots de esta instalación, que no se deben retirar."""
         self.robot = robot
         self.schedules = schedules
         self._map_head_id = map_head_id
         self._rooms = rooms_provider
+        self.held_rooms_provider = None   # habitaciones del mapa guardado si el actual es temporal (app.py)
+        self._reported_sent = {}          # último valor publicado de lo que informa el robot
         # ver el comentario sobre FAN_LABELS_NEW/FAN_LABELS_LEGACY: el significado real de
         # FAN["Off"] depende del backend (nuevo = apagado real; legacy = remapeado a "máximo").
         backend = (env("CONGA_BACKEND", "new") or "new").lower()
@@ -122,11 +136,17 @@ class MqttBridge:
         self.port = int(env("MQTT_PORT", "1883") or 1883)
         self.user = env("MQTT_USER")
         self.password = env("MQTT_PASS") or env("MQTT_PASSWORD")
-        self._env_did = env("ROBOT_DID", "123456")
-        self.node = "conga8090"
+        self._other_uids = set(other_uids)
+        self._secondary = node is not None
+        # el DID del entorno es el del robot principal: a otro robot no se le puede atribuir
+        self._env_did = env("ROBOT_DID", "123456") if node is None else "0"
+        # nombre de este robot en los topics (conga/<nodo>/...). Con varias instalaciones en el mismo
+        # broker, cada una necesita el suyo (MQTT_NODE); si no, comparten estado y comandos
+        self.node = node or main_node(env)
         self.uid = self._current_uid()
         self._published_uid = None
-        self._legacy_cleaned = False   # limpieza única de "Congas fantasma" de identidades antiguas
+        self._disc_cache = {}            # topic de config -> último payload publicado (ver _pub)
+        self._legacy_cleaned = self._secondary   # limpieza única de "Congas fantasma" de identidades antiguas
         self._avail_state = None        # disponibilidad publicada ("online"/"offline")
         self._avail_timer = None        # temporizador de gracia antes de anunciar offline
         self._map_pub_ts = 0.0          # último publish del mapa por MQTT (para acotar frecuencia)
@@ -143,12 +163,18 @@ class MqttBridge:
         self.battery_provider = None    # callback -> resumen de salud de batería (backend/battery.py)
         self.sensors_provider = None    # callback -> aviso de limpieza de sensores (backend/sensors.py)
         self.sensors_reset = None       # callback -> 'Hecho' (sensores limpios)
+        self.bag_provider = None        # callback -> recordatorio de la bolsa (backend/bag.py)
+        self.bag_reset = None           # callback -> 'Bolsa cambiada'
+        self._bag_last = None
+        self.name_provider = None       # callback -> nombre del robot puesto por el usuario ('' = el del modelo)
         self._sensors_last = None
         self._battery_last = None
+        self._stat_last = {}            # "area"/"time" -> último valor de la limpieza (ver _session_stat)
         self.lang_provider = None       # callback -> código de idioma ('es','en',...), ver backend/i18n.py
         self.pre_clean_resend = None    # callback opcional (resend_before_clean): reenvía zonas y
                                          # fan/water/mop/mode al robot justo antes de un arranque
                                          # "en frío" -- ver _resend_zones_and_prefs en app.py
+        self.due_provider = None        # callback -> ids de las habitaciones que tocan (backend/due.py)
         self._opt_reverse = {}          # {clave select: {opción traducida -> clave canónica}}, por idioma actual
         self.ha_notify_provider = None  # callback(connected: bool) -> avisa a HA de la propia
                                          # conexión MQTT de la app (distinto de la disponibilidad
@@ -160,6 +186,7 @@ class MqttBridge:
         self._mqtt_ever_connected = False  # distingue "primer arranque" de "reconexión tras caída"
         self._stopping = False          # True durante stop(): no avisar de una desconexión buscada
         self.disc = "homeassistant"
+        self._device = None             # bloque `device` de HA, completo (lo fija publish_discovery)
         self.client = None
         # preferencias "para la próxima limpieza" (sombra local: el robot no las reporta)
         self.prefs = {
@@ -170,6 +197,14 @@ class MqttBridge:
         self.t_state = f"conga/{self.node}/state"
         self.t_cmd = f"conga/{self.node}/command"
         self.t_avail = f"conga/{self.node}/availability"
+
+    def _held_rooms(self):
+        return self.held_rooms_provider() if self.held_rooms_provider else None
+
+    def _disc_rooms(self) -> dict:
+        """Habitaciones que se anuncian en HA: con un mapa temporal, las del último guardado."""
+        held = self._held_rooms()
+        return (self._rooms() if held is None else held) or {}
 
     def _current_uid(self) -> str:
         """Identidad del dispositivo en HA. Usa el DID REAL del robot (capturado por
@@ -227,16 +262,21 @@ class MqttBridge:
     def enabled(self) -> bool:
         return bool(self.host)
 
+    def _client_id(self) -> str:
+        """Con un nodo propio va también en el client_id: dos instalaciones nuevas aún no saben su DID
+        y usarían el mismo, y el broker echa a una cada vez que entra la otra."""
+        return f"{self.uid}_ca" if self.node == DEFAULT_NODE else f"{self.uid}_{self.node}_ca"
+
     # ---------------- ciclo de vida ----------------
     def start(self):
         if not self.enabled():
             return
         import paho.mqtt.client as mqtt
+        client_id = self._client_id()
         try:
-            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
-                                      client_id=f"{self.uid}_ca")
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
         except (AttributeError, TypeError):        # respaldo paho 1.x
-            self.client = mqtt.Client(client_id=f"{self.uid}_ca")
+            self.client = mqtt.Client(client_id=client_id)
         if self.user:
             self.client.username_pw_set(self.user, self.password or None)
         self.client.will_set(self.t_avail, "offline", retain=True)
@@ -263,6 +303,12 @@ class MqttBridge:
     # ---------------- helpers de publicación ----------------
     def _pub(self, topic, payload, retain=True):
         if self.client:
+            # configs de autodiscovery: solo si cambian. publish_discovery() se llama a menudo (cada
+            # mapa nuevo, horarios…) y republicaba las ~46 retenidas cada vez (#14, @erepiso)
+            if topic.startswith(f"{self.disc}/") and topic.endswith("/config"):
+                if self._disc_cache.get(topic) == payload:
+                    return
+                self._disc_cache[topic] = payload
             self.client.publish(topic, payload, retain=retain)
 
     # entidades del Conga que no existen en un RobEye (Rowenta…): no se publican (y se retiran)
@@ -281,7 +327,11 @@ class MqttBridge:
         cfg.setdefault("availability_topic", self.t_avail)
         cfg.setdefault("payload_available", "online")
         cfg.setdefault("payload_not_available", "offline")
-        cfg.setdefault("device", {"identifiers": [self.uid]})
+        # El bloque completo del dispositivo (nombre, fabricante, modelo) va en TODOS los mensajes de
+        # descubrimiento, no solo en el del aspirador: HA procesa los configs retenidos a la vez y, si
+        # un sensor llega antes que el aspirador con solo `identifiers`, crea el dispositivo sin nombre
+        # y el entity_id sale con un prefijo equivocado (p. ej. `sensor.localhost_bateria`).
+        cfg.setdefault("device", self._device or {"identifiers": [self.uid]})
         self._pub(f"{self.disc}/{comp}/{obj}/config", json.dumps(cfg))
 
     # ---------------- autodiscovery ----------------
@@ -294,6 +344,10 @@ class MqttBridge:
         # borra el descubrimiento retenido del anterior para no dejar un Conga duplicado.
         if self._published_uid and self._published_uid != uid:
             self._clear_discovery(self._published_uid)
+            # el aspirador va en un topic fijo (por nodo, no por uid): con otro unique_id HA creaba
+            # una entidad nueva y dejaba la vieja huérfana (#30). Se retira antes de volver a anunciarlo.
+            # Solo aquí (cambio real de uid): hacerlo en cada arranque borraría la entidad actual.
+            self._pub(f"{self.disc}/vacuum/{node}/config", "")
         self.uid = uid
         self._published_uid = uid
         # elimina "Congas fantasma" de identidades antiguas: antes de la auto-provisión el DID
@@ -301,14 +355,16 @@ class MqttBridge:
         # y dejaba un segundo dispositivo con solo esos 4 botones. Se limpia una vez por arranque.
         if not self._legacy_cleaned:
             self._legacy_cleaned = True
-            for legacy in {"conga_0", "conga_123456", f"conga_{self._env_did}"} - {uid}:
+            for legacy in {"conga_0", "conga_123456", f"conga_{self._env_did}"} - {uid} - self._other_uids:
                 self._clear_discovery(legacy)
         lang = self._lang()
         dev_name, dev_model = self._model_names()
+        dev_name = (self.name_provider() if self.name_provider else "") or dev_name
         device = {"identifiers": [uid], "name": dev_name,
                   "manufacturer": getattr(self.robot, "manufacturer", None) or
                                   ("Rowenta" if getattr(self.robot, "robeye", False) else "Cecotec"),
                   "model": dev_model, "sw_version": "clean-assistant"}
+        self._device = device
         self._disc("vacuum", node, {
             "name": None, "unique_id": uid, "schema": "state",   # None = el nombre del dispositivo
             "supported_features": ["start", "pause", "stop", "return_home", "status"] +
@@ -423,6 +479,7 @@ class MqttBridge:
             "command_topic": f"{sc}/reset", "payload_press": "reset", "icon": "mdi:restart"})
         self._sensors_last = None
         self.publish_sensors()
+        self.announce_bag()
         self._disc("sensor", f"{uid}_warning", {
             "name": f"Conga {t(lang, 'Aviso')}", "unique_id": f"{uid}_warning",
             "state_topic": f"conga/{node}/warning", "icon": "mdi:alert"})
@@ -430,6 +487,15 @@ class MqttBridge:
         # texto que ve el usuario como estado del sensor "Conga Aviso" (ver WARN_MESSAGES en
         # conga_core/state.py y el bloque de traducciones correspondiente en backend/i18n.py).
         self._pub(f"conga/{node}/warning", t(lang, getattr(self.robot.state, "warning", None) or ""))
+        if self.legacy and not getattr(self.robot, "robeye", False):
+            # succión/agua que INFORMA el robot (campos 8/12 del status), solo lectura. Es el nivel
+            # puesto en el robot, no una medida: puede volver solo al agua anterior aunque se pida Off (#63).
+            for key, nm, icon in (("fan", "Potencia (robot)", "mdi:fan"), ("water", "Agua (robot)", "mdi:water")):
+                self._disc("sensor", f"{uid}_reported_{key}", {
+                    "name": f"Conga {t(lang, nm)}", "unique_id": f"{uid}_reported_{key}",
+                    "state_topic": f"conga/{node}/reported_{key}", "icon": icon})
+            self._reported_sent = {}      # broker reiniciado u otro idioma: publicar otra vez
+            self._pub_reported()
         for key, name, icon in (("main_brush", "Cepillo central", "mdi:broom"),
                                 ("side_brush", "Cepillo lateral", "mdi:broom"),
                                 ("filter", "Filtro", "mdi:air-filter"),
@@ -446,7 +512,7 @@ class MqttBridge:
 
         # botones de limpieza por habitación (del mapa vivo). El nombre de la habitación es
         # DATO del usuario y no se traduce (igual que en la web); solo "Limpiar"/"Habitación".
-        for rid, meta in (self._rooms() or {}).items():
+        for rid, meta in self._disc_rooms().items():
             rname = (meta or {}).get("name") or f"{t(lang, 'Habitación')} {rid}"
             self._disc("button", f"{uid}_room_{rid}", {
                 "name": f"{t(lang, 'Limpiar')} {rname}", "unique_id": f"{uid}_room_{rid}",
@@ -457,6 +523,10 @@ class MqttBridge:
         self._disc("button", f"{uid}_clean_all", {
             "name": t(lang, "Limpiar toda la casa"), "unique_id": f"{uid}_clean_all",
             "command_topic": self.t_cmd, "payload_press": "start", "icon": "mdi:home"})
+        if self.due_provider and self._disc_rooms():      # las que llevan varios días sin limpiarse
+            self._disc("button", f"{uid}_clean_due", {
+                "name": t(lang, "Limpiar lo que toca"), "unique_id": f"{uid}_clean_due",
+                "command_topic": self.t_cmd, "payload_press": "clean_due", "icon": "mdi:calendar-check"})
 
         # selectores: potencia / agua / mopa / modo / tipo de base. Las OPCIONES se traducen,
         # pero la clave canónica que entiende conga_core.commands se guarda en _opt_reverse
@@ -469,6 +539,9 @@ class MqttBridge:
             ("base_type", "Tipo de base", BASE_TYPE_LABELS, "mdi:home-import-outline"),
         ):
             opts, reverse = self._localized_options(labels)
+            if key == "fan" and labels is FAN_LABELS_LEGACY:
+                opts.append("Eco")      # nombre antiguo: HA rechaza lo que no está en la lista, y así
+                                        # siguen valiendo las automatizaciones que ya lo usan
             self._opt_reverse[key] = reverse
             self._disc("select", f"{uid}_sel_{key}", {
                 "name": f"Conga {t(lang, name)}", "unique_id": f"{uid}_sel_{key}",
@@ -543,7 +616,7 @@ class MqttBridge:
                 "icon": "mdi:play-box-multiple"})
 
         self.publish_state()
-        self.log(f"[MQTT] autodiscovery publicado ({len(self._rooms() or {})} hab., "
+        self.log(f"[MQTT] autodiscovery publicado ({len(self._disc_rooms())} hab., "
                  f"{len(active_plans)} horario(s) del mapa activo)")
 
     def _clear_discovery(self, uid: str):
@@ -556,13 +629,16 @@ class MqttBridge:
                 ("sensor", f"{uid}_bh_drain"), ("sensor", f"{uid}_bh_charge"),
                 ("sensor", f"{uid}_sensor_hours"), ("binary_sensor", f"{uid}_sensor_due"),
                 ("button", f"{uid}_sensor_reset"), ("button", f"{uid}_clean_all"),
+                ("binary_sensor", f"{uid}_bag_due"), ("button", f"{uid}_bag_reset"),
+                ("button", f"{uid}_clean_due"),
                 ("sensor", f"{uid}_warning"),
+                ("sensor", f"{uid}_reported_fan"), ("sensor", f"{uid}_reported_water"),
                 ("number", f"{uid}_volume"), ("button", f"{uid}_dust"),
                 ("select", f"{uid}_dust_freq"), ("binary_sensor", f"{uid}_low_water")]
         for key in ("main_brush", "side_brush", "filter", "dishcloth"):
             objs.append(("sensor", f"{uid}_cons_{key}"))
             objs.append(("button", f"{uid}_creset_{key}"))   # botones de reset (faltaban -> dejaban un device fantasma)
-        for rid in (self._rooms() or {}):
+        for rid in self._disc_rooms():
             objs.append(("button", f"{uid}_room_{rid}"))
         for key in ("fan", "water", "mop", "mode", "base_type"):
             objs.append(("select", f"{uid}_sel_{key}"))
@@ -630,8 +706,16 @@ class MqttBridge:
         'Habitación N'."""
         s = self.robot.state
         rid = getattr(s, "cleaning_room", None)
-        if not rid or s.state not in ("cleaning", "mapping", "paused"):
+        if s.state not in ("cleaning", "mapping", "paused"):
             return "—"
+        if not rid:
+            # el robot no informa la habitación (3890 Ultra, #30): si se pidió limpiar UNA sola
+            # habitación hace poco, es esa
+            pts, pids = getattr(self.robot, "planned_rooms", (0.0, [])) or (0.0, [])
+            if len(pids) == 1 and time.time() - pts < 4 * 3600:
+                rid = pids[0]
+            else:
+                return "—"
         meta = self._rooms() or {}
         info = meta.get(rid) or meta.get(str(rid))
         return (info or {}).get("name") or f"{t(self._lang(), 'Habitación')} {rid}"
@@ -734,6 +818,36 @@ class MqttBridge:
             self._sensors_last = s
             self._pub(f"conga/{self.node}/sensor_care", s)
 
+    def announce_bag(self):
+        """Entidades del recordatorio de la bolsa: solo si está activado; si no, se retiran."""
+        if not self.client or not self.bag_provider:
+            return
+        uid, bag, lang = self.uid, f"conga/{self.node}/bag", self._lang()
+        if not self.bag_provider()["days"]:
+            for topic in (f"{self.disc}/binary_sensor/{uid}_bag_due/config", f"{self.disc}/button/{uid}_bag_reset/config"):
+                if self._disc_cache.pop(topic, None) is not None:
+                    self._pub(topic, "")
+            return
+        self._disc("binary_sensor", f"{uid}_bag_due", {
+            "name": f"Conga {t(lang, 'Cambiar la bolsa')}", "unique_id": f"{uid}_bag_due",
+            "state_topic": bag, "value_template": "{{ 'ON' if value_json.due else 'OFF' }}",
+            "json_attributes_topic": bag, "payload_on": "ON", "payload_off": "OFF",
+            "device_class": "problem", "icon": "mdi:trash-can"})
+        self._disc("button", f"{uid}_bag_reset", {
+            "name": f"Conga {t(lang, 'Bolsa cambiada')}", "unique_id": f"{uid}_bag_reset",
+            "command_topic": f"{bag}/reset", "payload_press": "reset", "icon": "mdi:restart"})
+        self._bag_last = None
+        self.publish_bag()
+
+    def publish_bag(self):
+        if not self.client or not self.bag_provider:
+            return
+        data = self.bag_provider()
+        s = json.dumps(data, sort_keys=True)
+        if data["days"] and s != self._bag_last:
+            self._bag_last = s
+            self._pub(f"conga/{self.node}/bag", s)
+
     MAP_IMAGE_LIVE_S = 30   # valor por defecto de map_image_live_s (configurable, 5-30 s)
 
     def publish_map_image(self, force=False):
@@ -760,7 +874,8 @@ class MqttBridge:
                 return
         sig = None
         if not live:
-            sig = (m.get("cells_b64"), json.dumps(m.get("stored_zones", []), sort_keys=True),
+            sig = (m.get("cells_b64"), [(r.get("id"), r.get("name")) for r in m.get("rooms") or []],
+                   json.dumps(m.get("stored_zones", []), sort_keys=True),
                    json.dumps(m.get("charger"), sort_keys=True), view.get("rot"), view.get("flip"))
             if not force and sig == self._img_sig and not self._img_was_live:
                 return
@@ -820,6 +935,64 @@ class MqttBridge:
         self._pub(f"{self.disc}/button/{self.uid}_planrun_{_safe_id(pid)}/config", "")
 
     # ---------------- reflejo de estado ----------------
+    DOCK_DEBOUNCE_S = 60
+
+    def _debounce_dock(self, state: str) -> str:
+        """Al terminar de cargar, algunos robots alternan «en la base»/«inactivo» varias veces por
+        segundo (298 cambios en 7 min en HA con un 3890, #14). Ese cambio concreto solo se publica si
+        dura DOCK_DEBOUNCE_S; los demás (limpiando, volviendo, error…) pasan al momento."""
+        last = getattr(self, "_dock_last", None)
+        now = time.time()
+        if last in ("docked", "idle") and state in ("docked", "idle") and state != last:
+            pend = getattr(self, "_dock_pending", None)
+            if not pend or pend[0] != state:
+                self._dock_pending = (state, now)
+                return last
+            if now - pend[1] < self.DOCK_DEBOUNCE_S:
+                return last
+        self._dock_pending = None
+        self._dock_last = state
+        return state
+
+    def seed_last_clean(self, entry):
+        """Al arrancar: área y tiempo de la última limpieza del historial. Sin esto los sensores se
+        quedaban a 0 tras reiniciar, porque el robot en reposo informa 0."""
+        if entry:
+            self._stat_last = {k: v for k, v in (("area", entry.get("area")), ("time", entry.get("duration"))) if v}
+
+    def _session_stat(self, key, value, active):
+        """Área/tiempo de la limpieza para HA. El robot pone sus contadores a 0 cuando la limpieza se
+        corta (parar, volver a la base…), y los sensores mostraban 0 m² / 0 min. Fuera de una limpieza
+        en curso se mantiene el último valor > 0; un 0 limpiando es una limpieza nueva y sí se publica."""
+        if value is None:
+            return None
+        if value or active:
+            self._stat_last[key] = value
+            return value
+        return self._stat_last.get(key, value)
+
+    def _reported_level(self, key):
+        """Nivel (clave canónica) que INFORMA el robot para 'fan'/'water', o el último pedido (prefs)
+        si no lo trae o es desconocido. Solo gen. legacy (3xxx/4xxx)."""
+        s = self.robot.state
+        from conga_core.legacy.robot import reported_fan_name, reported_water_name
+        raw = getattr(s, "reported_fan" if key == "fan" else "reported_water", None)
+        name = (reported_fan_name if key == "fan" else reported_water_name)(raw)
+        return name or self.prefs.get(key)
+
+    def _pub_reported(self):
+        """Publica la succión/agua que informa el robot (dos sensores de solo lectura, solo legacy)."""
+        if not self.client or not self.legacy or getattr(self.robot, "robeye", False):
+            return
+        lang = self._lang()
+        cache = self._reported_sent       # evita republicar lo mismo en cada status
+        for key, labels in (("fan", self._fan_labels), ("water", WATER_LABELS)):
+            lvl = self._reported_level(key)
+            val = t(lang, labels.get(lvl, lvl))
+            if cache.get(key) != val:
+                cache[key] = val
+                self._pub(f"conga/{self.node}/reported_{key}", val)
+
     def publish_state(self):
         if not self.client:
             return
@@ -828,8 +1001,10 @@ class MqttBridge:
         # 'mapping' (workMode 45 construyendo mapa) no es un estado válido de la entidad vacuum de HA:
         # se presenta como 'cleaning' (el robot se mueve y limpia mientras mapea).
         st = "cleaning" if s.state == "mapping" else s.state
-        state = st if st in _VACUUM_STATES else "idle"
-        payload = {"state": state}
+        # al arrancar aún no se sabe: publicar «inactivo» lo dejaba así un minuto (_debounce_dock) con el
+        # robot en la base. Hasta que lo diga, HA conserva el último estado
+        known = s.state != "unknown"
+        payload = {"state": self._debounce_dock(st if st in _VACUUM_STATES else "idle")} if known else {}
         if s.battery is not None:
             payload["battery_level"] = s.battery
         try:
@@ -837,13 +1012,18 @@ class MqttBridge:
         except (TypeError, ValueError):
             low_water = False
         payload["low_water"] = "ON" if low_water else "OFF"
-        self._pub(self.t_state, json.dumps(payload))
+        if known:
+            self._pub(self.t_state, json.dumps(payload))
         # traducido (ver el comentario equivalente en publish_discovery más arriba)
         self._pub(f"conga/{self.node}/warning", t(self._lang(), s.warning or ""))
-        if s.area is not None:
-            self._pub(f"conga/{self.node}/area", s.area)
-        if s.clean_time is not None:
-            self._pub(f"conga/{self.node}/time", s.clean_time)
+        self._pub_reported()
+        active = s.state in ("cleaning", "mapping")
+        area = self._session_stat("area", s.area, active)
+        if area is not None:
+            self._pub(f"conga/{self.node}/area", area)
+        clean_time = self._session_stat("time", s.clean_time, active)
+        if clean_time is not None:
+            self._pub(f"conga/{self.node}/time", clean_time)
         self._pub(f"conga/{self.node}/room_now", self._current_room_name())
         if s.quiet:
             self._pub(f"conga/{self.node}/quiet", "on" if s.quiet.get("is_open") else "off")
@@ -883,13 +1063,14 @@ class MqttBridge:
                 self.log(f"  [MQTT] error avisando a HA de la reconexión: {e}")
         self._mqtt_was_up = True
         self._mqtt_ever_connected = True
+        self._disc_cache.clear()          # broker nuevo o reconexión: se vuelve a anunciar todo
         node = self.node
         client.publish(self.t_cmd, "", retain=True)      # limpia comandos retained viejos
         for sub in (self.t_cmd, "homeassistant/status",
                     f"conga/{node}/room_command", f"conga/{node}/plan_run",
                     f"conga/{node}/dust_action",
                     f"conga/{node}/consumable/+/reset", f"conga/{node}/dust_freq/set",
-                    f"conga/{node}/sensor_care/reset",
+                    f"conga/{node}/sensor_care/reset", f"conga/{node}/bag/reset",
                     f"conga/{node}/pref/+/set", f"conga/{node}/sched/+/set",
                     f"conga/{node}/twice/set", f"conga/{node}/turbo_carpet/set",
                     f"conga/{node}/ota/set", f"conga/{node}/quiet/set",
@@ -939,7 +1120,7 @@ class MqttBridge:
         uid = self.uid
         if obj.startswith(f"{uid}_room_"):
             rid = obj[len(f"{uid}_room_"):]
-            if rid not in {str(r) for r in (self._rooms() or {})}:
+            if rid not in {str(r) for r in self._disc_rooms()}:
                 self._pub(topic, "")
                 self.log(f"[MQTT] retirada habitación obsoleta de HA ({obj})")
         elif obj.startswith(f"{uid}_sched_") or obj.startswith(f"{uid}_planrun_"):
@@ -965,19 +1146,17 @@ class MqttBridge:
             if topic == "homeassistant/status":
                 if payload == "online":
                     time.sleep(1)
+                    self._disc_cache.clear()     # HA reiniciado: hay que volver a anunciarlo todo
                     self.publish_discovery()
                 return
 
+            # el nodo de un robot añadido pudo ser antes de otro: una orden que el broker tuviera guardada
+            # no se le ha dado a este
+            if self._secondary and getattr(msg, "retain", False):
+                return
+
             if topic == f"conga/{node}/room_command":
-                rid = int(payload)
-                if self.pre_clean_resend:
-                    self.pre_clean_resend()
-                self._cmd(cmd.fan(self.prefs["fan"]))
-                self._cmd(cmd.water(self.prefs["water"]))
-                self._cmd(cmd.mop(self.prefs["mop"]))
-                time.sleep(0.3)
-                self._cmd(cmd.clean_rooms([rid], self.prefs["twice"]))
-                self.log(f"[MQTT] limpiar habitación {rid}")
+                self._clean_rooms([int(payload)])
                 return
 
             if topic == f"conga/{node}/plan_run":
@@ -1018,6 +1197,8 @@ class MqttBridge:
                 # a su valor por defecto al reiniciar)
                 if key in ("fan", "water", "mop", "mode", "base_type") and self._persist:
                     self._persist()
+                if key == "fan" and canon in self._fan_labels:     # «Eco» en la legacy vuelve como «Sin succión»
+                    payload = t(self._lang(), self._fan_labels[canon])
                 self._pub(f"conga/{node}/pref/{key}", payload)
                 return
 
@@ -1053,8 +1234,11 @@ class MqttBridge:
                     q["begin_time"] = _hhmm_to_min(payload)
                 else:
                     q["end_time"] = _hhmm_to_min(payload)
-                self._cmd(cmd.set_quiet(q["is_open"], q["begin_time"], q["end_time"]))
+                extra = (getattr(self.robot.state, "quiet_list", None) or [])[1:]     # las demás se conservan
+                self._cmd(cmd.set_quiet(q["is_open"], q["begin_time"], q["end_time"], extra))
                 self.robot.state.quiet = q
+                if getattr(self.robot.state, "quiet_list", None) is not None:
+                    self.robot.state.quiet_list = [q, *extra]
                 self.publish_state()
                 return
 
@@ -1083,6 +1267,12 @@ class MqttBridge:
                 self._cmd(cmd.dust_action())
                 return
 
+            if topic == f"conga/{node}/bag/reset":
+                if self.bag_reset:
+                    self.bag_reset()
+                    self.publish_bag()
+                return
+
             if topic == f"conga/{node}/sensor_care/reset":
                 if self.sensors_reset:
                     self.sensors_reset()
@@ -1109,6 +1299,21 @@ class MqttBridge:
         except Exception as e:
             self.log(f"  [MQTT] error procesando {topic}='{payload}': {e}")
 
+    def _clean_rooms(self, rids: list):
+        """Limpia esas habitaciones con los ajustes de los selectores de HA."""
+        if self._held_rooms() is not None:     # esos ids no son los del mapa temporal del robot
+            self.log("[MQTT] limpiar habitaciones: el robot está en un mapa temporal; guárdalo o descártalo antes")
+            return
+        if self.pre_clean_resend:
+            self.pre_clean_resend()
+        self._cmd(cmd.fan(self.prefs["fan"]))
+        self._cmd(cmd.water(self.prefs["water"]))
+        self._cmd(cmd.mop(self.prefs["mop"]))
+        time.sleep(0.3)
+        self._cmd(cmd.clean_rooms(rids, self.prefs["twice"]))
+        self.log(f"[MQTT] limpiar {'habitación' if len(rids) == 1 else 'habitaciones'} "
+                 f"{', '.join(map(str, rids))}")
+
     def _vacuum_command(self, c: str):
         state = self.robot.state.state
         if c == "start":
@@ -1128,5 +1333,11 @@ class MqttBridge:
             self._cmd(cmd.start())
         elif c == "locate":
             self._cmd(cmd.locate())
+        elif c == "clean_due":
+            rids = self.due_provider() if self.due_provider else []
+            if rids:
+                self._clean_rooms(rids)
+            else:
+                self.log("[MQTT] limpiar lo que toca: no hay habitaciones pendientes")
         else:
             self.log(f"  [MQTT] comando vacuum no mapeado: {c}")

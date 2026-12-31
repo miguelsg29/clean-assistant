@@ -4,6 +4,7 @@ Implementa la misma interfaz que tendrá el robot real (`command()` + `tick()` +
 `.state`), así que el backend no distingue entre mock y robot físico.
 """
 from __future__ import annotations
+import time
 from conga_core.state import RobotState
 
 
@@ -42,10 +43,17 @@ class MockRobot:
     def command(self, control: dict) -> dict:
         c = control.get("control")
         st = self.state
+        self.__dict__.setdefault("acks", {})[c] = (time.time(), 0)
         if c == "set_mode":
             t, v = control.get("type"), control.get("value")
             if v == 4:
-                pass                       # seleccionar modo, no cambia estado
+                st.work_mode = 35 if t == 6 else 0     # seleccionar modo, no cambia estado
+                self._zone = False
+                self._area_map = None
+            elif (t, v) == (6, 1):         # zona dibujada: solo si la hay seleccionada
+                if st.work_mode == 35 and getattr(self, "_zone", False):
+                    st.work_mode = 30
+                    self._go("cleaning")
             elif (t, v) == (0, 1) or (t, v) == (2, 1):
                 self._go("cleaning")
             elif (t, v) == (2, 2):
@@ -54,6 +62,20 @@ class MockRobot:
                 self._go("returning")
             elif (t, v) == (3, 0):
                 self._go("cleaning")
+        elif c == "set_area" and control.get("area_type") == 3:
+            # solo vale si antes se cargó ese mapa en modo Área (capturas del 8090)
+            self._zone = getattr(self, "_area_map", None) == control.get("map_head_id")
+            st.work_mode = 35
+        elif c == "set_mult_navigation":
+            if control["ctrl_value"] == 1 and st.work_mode in (14, 9):
+                st.work_mode = 7
+                self._go("cleaning")
+            elif control["ctrl_value"] == 2 and st.work_mode == 7:
+                st.work_mode = 9
+                self._go("paused")
+        elif c == "get_map" and control.get("mask") in (2, 3, 5):
+            st.work_mode = {2: 35, 3: 14, 5: 0}[control["mask"]]
+            self._area_map = control["mapid"] if control["mask"] == 2 else None
         elif c == "setRoomClean":
             self._go("cleaning")
         elif c == "set_quiet":
