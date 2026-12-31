@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.2
+- **Conga 4690 (`CECOTECCRL300-1001`): cambia la forma de limpiar por habitaciones.** El robot salía de la base y volvía
+  sin limpiar. Ahora se le manda un plan, como ya se hacía con el 6090, que tenía el mismo problema. Falta confirmarlo
+  en un 4690 real. Gracias a @didacfabregat-cpu (#72).
+
 ## 0.43.1
 - **Historial de planos: ya no se guarda cada plano dos veces.** Al conectarse, el robot manda el plano sin las zonas
   prohibidas y enseguida otra vez, completo; se guardaban los dos.

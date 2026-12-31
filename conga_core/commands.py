@@ -404,6 +404,7 @@ def immediate_order(room_ids, map_head_id, rooms_meta=None, project_type=None, n
 # el 7090 (#15) + informe de @mactron254 (#12).
 ROOMS_AS_PLAN = ("CECOTECCRL30V-7003", "CECOTECCRL30V-7004",   # 7004: Conga 7090 IA (#28, @davidbagar)
                  "CECOTECCRL30S-1001",   # 6090: desde el firmware S3.5.32 setRoomClean vuelve a la base (#31)
+                 "CECOTECCRL300-1001",   # 4690: con setRoomClean sale y vuelve a la base, como el 6090 (#72)
                  "CECOTECCRL20S-2001")   # 3890 Ultra: sin mopa no ejecuta el horario inmediato (#30)
 
 

@@ -47,6 +47,11 @@ check(sent[-1]["control"] == "setRoomCleanPlan", sent[-1])
 rp = sent[-1]["order"]["roomPer"][0]
 check(rp["windpower"] == 3 and rp["waterlevel"] == 13 and rp["twiceclean"] == 0, rp)
 # 8090: sin traducir
+for model in ("CECOTECCRL30S-1001", "CECOTECCRL300-1001"):      # 6090 (#31) y 4690 (#72)
+    rb.cfg.project_type = model
+    sent.clear()
+    rb.command(cmd.clean_rooms([3]))
+    assert [c["control"] for c in sent] == ["setRoomCleanPlan"], (model, sent)
 rb.cfg.project_type = "CECOTECCRL350-1001"
 rb.command(cmd.clean_rooms([11]))
 check(sent[-1]["control"] == "setRoomClean", sent[-1])
