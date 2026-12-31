@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.43.3
+- **Conga 4690 con el depósito de solo polvo: ya limpia por habitaciones aunque el agua no esté en «Off».** Desde la
+  0.43.2 daba el aviso «Coloca bien el depósito de agua» (521) y no salía de la base. Ahora, con ese depósito, limpia sin
+  agua, y el ajuste elegido vuelve a usarse al poner el de agua. Gracias a @jguillen-lab, que lo ha arreglado y probado
+  con dos 4690, y a @didacfabregat-cpu (#72, #73).
+
 ## 0.43.2
 - **Conga 4690 (`CECOTECCRL300-1001`): cambia la forma de limpiar por habitaciones.** El robot salía de la base y volvía
   sin limpiar. Ahora se le manda un plan, como ya se hacía con el 6090, que tenía el mismo problema. Falta confirmarlo
