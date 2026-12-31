@@ -41,8 +41,8 @@ def _default_ui_prefs() -> dict:
     # de idioma de la propia interfaz web (langSel, puramente client-side) -- el front llama a
     # /api/prefs/lang cuando el usuario lo cambia ahí.
     return {"map_image_live": False, "map_image_interval": 30,
-            "resend_before_clean": False, "due_days": DAYS_DEFAULT, "lang": "es",
-            "name": ""}
+            "resend_before_clean": False, "resend_restrictions_before_clean": False,
+            "due_days": DAYS_DEFAULT, "lang": "es", "name": ""}
 
 
 def robot_data_dir(base: str, sn) -> str:
@@ -89,6 +89,7 @@ class RobotContext:
     clean_trigger: dict = field(default_factory=lambda: {"ts": 0.0, "rooms": []})   # última orden de limpieza lanzada desde CA
     # gen. legacy: horarios que lanza CA a su hora (id del plan -> minuto lanzado; último lanzado)
     legacy_sched: dict = field(default_factory=lambda: {"fired": {}, "last": None})
+    clean_error: Optional[str] = None    # por qué no se ha empezado la última limpieza pedida
     last_fault: Any = None          # último faultCode registrado en el historial (para no repetir)
 
     # limpieza de una zona dibujada en curso: al volver a la base se reenvían las zonas guardadas

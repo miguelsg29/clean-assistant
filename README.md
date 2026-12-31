@@ -113,8 +113,9 @@ develop the interface without a Conga.
 - **Consumables**: remaining life of brushes, filter and mop, with a button to reset to
   zero when you replace the part.
 - Robot warnings and errors in the header (e.g. "Water tank low").
-- Optional **resend of zones and settings before every clean**, for robots that sometimes ignore
-  them on a "cold" start (off by default).
+- Optional **resend of settings** and **resend of zones before every clean**, for robots that
+  sometimes ignore them on a "cold" start (both off by default). Zones created in the official app
+  are kept; if the no-go zones can't be sent, the clean doesn't start.
 
 ### 🚪 Rooms
 - Name, **room type** (with icon) and **floor type** (wood, tiles, carpet, soft) per

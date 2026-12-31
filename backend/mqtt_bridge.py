@@ -171,9 +171,9 @@ class MqttBridge:
         self._battery_last = None
         self._stat_last = {}            # "area"/"time" -> último valor de la limpieza (ver _session_stat)
         self.lang_provider = None       # callback -> código de idioma ('es','en',...), ver backend/i18n.py
-        self.pre_clean_resend = None    # callback opcional (resend_before_clean): reenvía zonas y
-                                         # fan/water/mop/mode al robot justo antes de un arranque
-                                         # "en frío" -- ver _resend_zones_and_prefs en app.py
+        self.pre_clean_resend = None    # callback opcional: reenvía zonas y ajustes justo antes de un
+                                         # arranque nuevo. Si lanza un error, no se limpia (ver
+                                         # _resend_zones_and_prefs en app.py)
         self.due_provider = None        # callback -> ids de las habitaciones que tocan (backend/due.py)
         self._opt_reverse = {}          # {clave select: {opción traducida -> clave canónica}}, por idioma actual
         self.ha_notify_provider = None  # callback(connected: bool) -> avisa a HA de la propia

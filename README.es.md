@@ -112,8 +112,9 @@ para desarrollar la interfaz sin un Conga.
 - **Consumibles**: vida restante de cepillos, filtro y mopa, con botón para poner a cero
   al cambiar la pieza.
 - Avisos y errores del robot en la cabecera (p. ej. «Depósito de agua bajo»).
-- **Reenvío opcional de zonas y ajustes antes de cada limpieza**, para robots que a veces los
-  ignoran al arrancar «en frío» (desactivado por defecto).
+- **Reenvío opcional de ajustes** y **de zonas antes de cada limpieza**, para robots que a veces los
+  ignoran al arrancar «en frío» (desactivados por defecto). Se conservan las zonas creadas en la app
+  oficial; si las prohibidas no se pueden enviar, no se empieza a limpiar.
 
 ### 🚪 Habitaciones
 - Nombre, **tipo de estancia** (con icono) y **tipo de suelo** (madera, azulejos,

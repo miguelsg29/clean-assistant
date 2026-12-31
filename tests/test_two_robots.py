@@ -297,7 +297,8 @@ def from_thread(fn):
 
 
 a.robot.state.map_head_id, b.robot.state.map_head_id = 5, 6
-b.ui_prefs["resend_before_clean"] = True
+a.zones.zones[0]["mapid"], b.zones.zones[0]["mapid"] = 5, 6        # se crearon antes de conocer el mapa
+b.ui_prefs["resend_before_clean"] = b.ui_prefs["resend_restrictions_before_clean"] = True
 ra.got.clear(), rb.got.clear()
 for c, letter, head, rot, lang in ((a, "A", 5, 0, "es"), (b, "B", 6, 3, "en")):
     assert from_thread(c.mqtt._rooms)[1]["name"] == from_thread(c.robot.rooms_meta)[1]["name"] == f"Salón {letter}"
@@ -311,7 +312,7 @@ for c, letter, head, rot, lang in ((a, "A", 5, 0, "es"), (b, "B", 6, 3, "en")):
         assert json.load(f)["clean_prefs"]["water"] == c.mqtt.prefs["water"], letter
 wait(lambda: "set_virwall" in rb.kinds(), "las zonas reenviadas a B")
 check("set_virwall" not in ra.kinds(), "habitaciones, vista, idioma, preferencias y reenvío, cada uno los suyos")
-b.ui_prefs["resend_before_clean"] = False
+b.ui_prefs["resend_before_clean"] = b.ui_prefs["resend_restrictions_before_clean"] = False
 # B hace un mapa temporal: sus habitaciones en HA son las del guardado, y las de A no cambian
 b.house_maps.set_rooms(5, [{"id": 7, "name": "Buhardilla"}])
 b.house_maps.note_saved(5)

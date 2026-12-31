@@ -297,6 +297,9 @@ def _load_prefs():
     ctx.ui_prefs["map_image_live"] = bool(p.get("map_image_live", False))
     ctx.ui_prefs["map_image_interval"] = _clamp_map_interval(p.get("map_image_interval", 30))
     ctx.ui_prefs["resend_before_clean"] = bool(p.get("resend_before_clean", False))
+    # antes era una sola opción: quien la tenía activada sigue reenviando también las zonas
+    ctx.ui_prefs["resend_restrictions_before_clean"] = bool(
+        p.get("resend_restrictions_before_clean", p.get("resend_before_clean", False)))
     ctx.ui_prefs["due_days"] = clamp_days(p.get("due_days"))
     ctx.ui_prefs["lang"] = p.get("lang") if p.get("lang") in VALID_LANGS else "es"
     ctx.ui_prefs["name"] = str(p.get("name") or "")
@@ -317,6 +320,7 @@ def _save_prefs():
         "map_image_live": ctx.ui_prefs["map_image_live"],
         "map_image_interval": ctx.ui_prefs["map_image_interval"],
         "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
+        "resend_restrictions_before_clean": ctx.ui_prefs["resend_restrictions_before_clean"],
         "due_days": ctx.ui_prefs["due_days"],
         "lang": ctx.ui_prefs["lang"],
         "name": ctx.ui_prefs["name"],
@@ -528,6 +532,7 @@ def _track_session():
                 return None
             if BACKEND_NAME == "new" and s.work_mode == WORKMODE_MANUAL:     # lo mueven con el mando
                 return None
+            ctx.clean_error = None
             ts = time.time()
             sched = None if (ts - ctx.clean_trigger["ts"] < 90) else _match_schedule(ts)
             pts, pids = getattr(ctx.robot, "planned_rooms", (0.0, [])) or (0.0, [])
@@ -691,6 +696,7 @@ def _state_dict():
     z = ctx.zone_clean or {}                 # zona dibujada, o puntos, que se están limpiando
     d["zone_now"] = z.get("points") if z.get("kind") == "clean_zone" else None
     d["points_now"] = z.get("points") if z.get("kind") == "clean_points" else None
+    d["last_clean_error"] = ctx.clean_error
     d["firstrun_notice"] = ctx.first_run["notice"]
     if LEGACY:                               # succión/agua que INFORMA el robot (campos 8/12), con respaldo
         from conga_core.legacy.robot import reported_fan_name, reported_water_name
@@ -739,30 +745,96 @@ def _send_zone_group(group: str):
     return ctx.robot.command(ctx.zones.build_command(group, _map_head_id()))
 
 
+class PreCleanError(RuntimeError):
+    """No se han podido reenviar las zonas prohibidas: mejor no limpiar que entrar en una."""
+
+
+def _rejected(result) -> str | None:
+    """Motivo por el que el robot no ha aceptado una orden, o None si la ha aceptado."""
+    if isinstance(result, dict) and (result.get("ok") is False or result.get("result") not in (0, None)):
+        return result.get("error") or "el robot ha rechazado la orden"
+    return None
+
+
+def _unsupported(result) -> bool:
+    return isinstance(result, dict) and (bool(result.get("unsupported")) or "no soportado" in str(result.get("error")))
+
+
+def _resend_restrictions():
+    """Reenvía las zonas prohibidas y sin fregona del mapa activo: las de Clean Assistant más las que el
+    robot tenga y aquí falten (creadas en la app oficial). La lista sustituye a la del robot, así que nunca
+    se manda vacía ni sin saber cuáles tiene."""
+    mid = _active_map()
+    saved = [z for z in ctx.zones.for_map(mid) if z.get("kind") in ("nogo", "nomop")] if mid else []
+    if not saved:
+        return                       # nada que reenviar: el robot conserva las suyas
+    m = ctx.robot.map
+    if (not m or m is ctx.cached_map or m.get("map_head_id") not in (None, mid)
+            or (LEGACY and "walls" not in getattr(ctx.robot, "_lmap", {"walls": 0}))):
+        raise PreCleanError("No se ha empezado a limpiar: aún no se sabe qué zonas prohibidas tiene el robot. "
+                            "Prueba otra vez en un momento.")
+    merged = [{"points": z["points"], "kind": z["kind"], "name": z.get("name", "")} for z in saved]
+    for z in m.get("stored_zones") or []:
+        pts = z.get("points_m") or []
+        # contra las de TODOS los mapas: al cambiar de mapa, el robot da un instante las del anterior
+        if z.get("kind") in ("nogo", "nomop") and len(pts) >= 2 and not any(
+                zz.get("kind") == z["kind"] and _zones_match(pts, zz.get("points", [])) for zz in ctx.zones.zones):
+            merged.append({"points": pts, "kind": z["kind"], "name": z.get("name", "")})
+    result = ctx.robot.command(cmd.set_virwall(
+        [{"points": z["points"], "name": z["name"], "id": i,
+          "type": cmd.VIRWALL_NOMOP if z["kind"] == "nomop" else cmd.VIRWALL_NOGO}
+         for i, z in enumerate(merged, 1)], mid))
+    if _unsupported(result):
+        print("[reenvío] este robot no admite zonas prohibidas: no se reenvían")
+    elif _rejected(result):
+        raise PreCleanError("No se ha empezado a limpiar: no se han podido enviar las zonas prohibidas al robot.")
+    if _has_clean_zones():           # las de limpieza el robot no las devuelve: si fallan, se limpia igual
+        _send_zone_group("cleaning")
+
+
+def _resend_prefs():
+    """Reenvía la potencia, el agua, la mopa, el modo… Lo que el robot no admita se omite."""
+    p, failed = ctx.mqtt.prefs, []
+    controls = [(key, make(p[key])) for key, options, make in (
+        ("fan", cmd.FAN, cmd.fan), ("water", cmd.WATER, cmd.water), ("mop", cmd.MOP, cmd.mop),
+        ("mode", cmd.CLEAN_MODES, cmd.select_mode)) if p.get(key) in options]
+    controls += [("twice", cmd.twice(bool(p.get("twice")))),
+                 ("turbo_carpet", cmd.carpet_turbo(bool(p.get("turbo_carpet"))))]
+    for key, control in controls:
+        try:
+            error = _rejected(ctx.robot.command(control))
+        except Exception as e:
+            error = str(e)
+        if error:
+            failed.append(f"{key} ({error})")
+    if failed:
+        print(f"[reenvío] ajustes que no se han aplicado: {', '.join(failed)}")
+
+
 def _resend_zones_and_prefs():
-    """Reenvía al robot las zonas (prohibida/sin fregona/limpieza) y la potencia/agua/mopa/modo
-    actuales justo antes de arrancar una limpieza. Workaround opcional (resend_before_clean, OFF
-    por defecto): un arranque "en frío" del robot a veces parece ignorar zonas y ajustes ya
-    guardados hasta que se reenvían de nuevo -- posible fallo de firmware reportado por un
-    usuario, no confirmado por el fabricante."""
-    if not ctx.ui_prefs.get("resend_before_clean"):
-        return
-    try:
-        _send_zone_group("restricted")   # no-go + no-mopa
-        _send_zone_group("cleaning")     # zonas de limpieza (una/dos veces)
-        p = ctx.mqtt.prefs
-        if p.get("fan") in cmd.FAN:
-            ctx.robot.command(cmd.fan(p["fan"]))
-        if p.get("water") in cmd.WATER:
-            ctx.robot.command(cmd.water(p["water"]))
-        if p.get("mop") in cmd.MOP:
-            ctx.robot.command(cmd.mop(p["mop"]))
-        if p.get("mode") in cmd.CLEAN_MODES:
-            ctx.robot.command(cmd.select_mode(p["mode"]))
-        ctx.robot.command(cmd.twice(bool(p.get("twice"))))
-        ctx.robot.command(cmd.carpet_turbo(bool(p.get("turbo_carpet"))))
-    except Exception as e:
-        print(f"[resend_before_clean] fallo al reenviar zonas/ajustes: {e}")
+    """Antes de arrancar una limpieza, reenvía al robot las zonas prohibidas y los ajustes. Son dos opciones
+    independientes, desactivadas de fábrica: algún robot parece ignorarlos en un arranque "en frío" (#27).
+    Si fallan las zonas, lanza PreCleanError y no se limpia; si fallan los ajustes, se limpia igual."""
+    if ctx.ui_prefs.get("resend_restrictions_before_clean"):
+        try:
+            _resend_restrictions()
+        except PreCleanError as e:
+            _note_clean_error(str(e))
+            raise
+        except Exception as e:
+            text = "No se ha empezado a limpiar: no se han podido enviar las zonas prohibidas al robot."
+            print(f"[reenvío] {e}")
+            _note_clean_error(text)
+            raise PreCleanError(text) from e
+    if ctx.ui_prefs.get("resend_before_clean"):
+        _resend_prefs()
+
+
+def _note_clean_error(text: str):
+    """Se muestra en la cabecera de la web hasta que empiece una limpieza."""
+    if ctx.clean_error != text:
+        print(f"[limpieza] {text}")
+    ctx.clean_error = text
 
 
 def _clean_zone_control(p: dict) -> dict:
@@ -1218,10 +1290,13 @@ async def _run_due_schedules_legacy():
         controls = run_controls(p) if due else []
         if not controls:
             continue
+        try:
+            _resend_zones_and_prefs()
+        except PreCleanError:
+            return                            # se vuelve a intentar mientras dure este minuto
         ctx.legacy_sched["fired"][p.get("id")] = stamp
         ctx.legacy_sched["last"] = {"ts": time.time(), "name": p.get("name") or "Horario"}
         print(f"[horarios] lanzo '{p.get('name')}' (lo ejecuta Clean Assistant, no el robot)")
-        _resend_zones_and_prefs()
         for i, c in enumerate(controls):
             ctx.robot.command(c)
             if i < len(controls) - 1:
@@ -1511,6 +1586,7 @@ def get_info():
             "map_image_live": ctx.mqtt.map_image_live,
             "map_image_interval": ctx.mqtt.map_image_live_s,
             "resend_before_clean": ctx.ui_prefs["resend_before_clean"],
+            "resend_restrictions_before_clean": ctx.ui_prefs["resend_restrictions_before_clean"],
             "due_days": ctx.ui_prefs["due_days"],
             "lang": ctx.ui_prefs["lang"],
             **({"multi": True} if len(contexts) > 1 else {})}       # la interfaz muestra el selector de robot
@@ -1700,7 +1776,11 @@ async def post_command(payload: dict):
     if action == "pending_map" and payload.get("save"):
         ctx.backups.make("mapa")             # el mapa nuevo pasa a ser el activo: copia de lo que había
     if action in ("start", "clean_rooms", "clean_all", "clean_zone", "clean_points"):
-        _resend_zones_and_prefs()
+        try:
+            _resend_zones_and_prefs()
+        except PreCleanError as e:
+            await broadcast()
+            return {"ok": False, "code": "pre_clean_failed", "error": str(e)}
     if action in ("clean_zone", "clean_points") and not LEGACY:
         if ctx.zone_busy.locked() or ctx.robot.state.state not in ("docked", "idle"):
             return {"ok": False, "error": "el robot está ocupado"}
@@ -1712,6 +1792,8 @@ async def post_command(payload: dict):
         # estado local ni en lo publicado en HA), para que la interfaz no muestre un valor que
         # el robot nunca recibió
         return {"ok": False, "error": result.get("error"), "sent": control}
+    if action in ("start", "clean_rooms", "clean_all") and _rejected(result):
+        return {"ok": False, "code": "command_failed", "error": _rejected(result), "sent": control}
     if action in ("start", "clean_rooms", "clean_all", "clean_zone", "clean_points"):   # lanzada desde CA -> "manual"
         ctx.clean_trigger["ts"] = time.time()
         ctx.clean_trigger["rooms"] = payload.get("rooms", [])
@@ -1857,12 +1939,20 @@ async def firstrun_ack():
 
 @app.post("/api/prefs/resend_before_clean")
 async def set_resend_before_clean(payload: dict):
-    """Workaround opcional: reenvía las zonas y la potencia/agua/mopa/modo actuales al robot justo
-    antes de arrancar cualquier limpieza (botón de la app, HA, horario...). OFF por defecto --
-    actívalo solo si el robot parece ignorar zonas/ajustes guardados en un arranque "en frío"."""
+    """Reenvía la potencia/agua/mopa/modo al robot justo antes de cada limpieza. OFF por defecto: solo si
+    el robot parece ignorar los ajustes guardados en un arranque "en frío"."""
     ctx.ui_prefs["resend_before_clean"] = bool(payload.get("value"))
     _save_prefs()
     return {"ok": True, "resend_before_clean": ctx.ui_prefs["resend_before_clean"]}
+
+
+@app.post("/api/prefs/resend_restrictions_before_clean")
+async def set_resend_restrictions_before_clean(payload: dict):
+    """Lo mismo con las zonas prohibidas, sin fregona y de limpieza (ver _resend_restrictions)."""
+    ctx.ui_prefs["resend_restrictions_before_clean"] = bool(payload.get("value"))
+    ctx.clean_error = None
+    _save_prefs()
+    return {"ok": True, "resend_restrictions_before_clean": ctx.ui_prefs["resend_restrictions_before_clean"]}
 
 
 @app.get("/api/rooms/due")
@@ -2379,11 +2469,18 @@ async def schedule_run(payload: dict):
     controls = run_controls(p)
     if not controls:
         return {"ok": False, "error": "el plan no tiene habitaciones"}
-    _resend_zones_and_prefs()
+    try:
+        _resend_zones_and_prefs()
+    except PreCleanError as e:
+        await broadcast()
+        return {"ok": False, "code": "pre_clean_failed", "error": str(e)}
+    result = None
     for i, c in enumerate(controls):
-        ctx.robot.command(c)
+        result = ctx.robot.command(c)
         if i < len(controls) - 1:
             await asyncio.sleep(0.3)          # deja que potencia/agua/mopa lleguen antes de limpiar
+    if _rejected(result):                     # la última orden es la de limpiar
+        return {"ok": False, "code": "command_failed", "error": _rejected(result)}
     ids = [r["room"] for r in p.get("rooms", []) if r.get("room") is not None]
     ctx.clean_trigger["ts"] = time.time()        # limpieza lanzada desde CA -> "manual"
     ctx.clean_trigger["rooms"] = ids
