@@ -22,7 +22,8 @@ from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from conga_core import commands as cmd
@@ -333,6 +334,23 @@ def _save_map():
     if not m:
         return
     jsonstore.save(ctx.map_cache_path, m)
+    _archive_map()
+
+
+def _archive_map():
+    """Guarda el plano en el historial, si ha cambiado (ver map_history.py). Durante una limpieza no: la
+    rejilla cambia a cada momento y una sola limpieza echaría las versiones anteriores. Se mira al acabar."""
+    m, s = getattr(ctx.robot, "map", None), ctx.robot.state
+    if (ctx.session is not None or m is None or m is ctx.cached_map or cmap.making_map(s)
+            or s.state in ("cleaning", "paused", "returning")):
+        return
+    try:
+        ctx.map_history.record(s.map_head_id, m)
+        ctx.map_history.failed = False
+    except (OSError, ValueError, TypeError) as e:
+        if not ctx.map_history.failed:          # se avisa una vez, no en cada mapa
+            ctx.map_history.failed = True
+            print(f"[historial de planos] no se pudo guardar el plano: {e}")
 
 
 def _load_map():
@@ -538,6 +556,7 @@ def _track_session():
             if entry and entry["type"] == "programada":
                 _notify_skipped(entry)
             ctx.session = None
+            _archive_map()
             return entry
     return None
 
@@ -1394,7 +1413,7 @@ async def lifespan(app: FastAPI):
         if MODE == "real" and getattr(c.robot, "map", None) is None:
             cached = _load_map()
             if cached:
-                c.robot.map = cached
+                c.robot.map = c.cached_map = cached
         # sin identidad configurada -> auto-provisión. Vía preferente: LOCAL, aprendiendo la
         # identidad del propio robot de sus peticiones OTA (_auto_provision, sin nube). Arrancamos
         # en cloud como RESERVA (si solo se redirige tcp-cecotec, se captura del relay); en cuanto
@@ -1991,6 +2010,40 @@ async def _reconcile_robot_zones():
 @app.get("/api/maps")
 def get_maps():
     return _maps_payload()
+
+
+@app.get("/api/maps/history")
+def get_map_history():
+    """Local decoded-map copies, including maps no longer present on the robot."""
+    return ctx.map_history.listing()
+
+
+@app.get("/api/maps/history/{map_id}/{version}")
+def get_map_version(map_id: int, version: str):
+    snapshot = ctx.map_history.get(map_id, version)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Map version not found")
+    return snapshot
+
+
+@app.get("/api/maps/history/{map_id}/{version}/export")
+def export_map_version(map_id: int, version: str):
+    snapshot = get_map_version(map_id, version)
+    return JSONResponse(snapshot, headers={
+        "Content-Disposition": f'attachment; filename="map-{map_id}-{snapshot["version"]}.json"'
+    })
+
+
+@app.get("/api/maps/history/{map_id}/{version}/preview.png")
+def preview_map_version(map_id: int, version: str):
+    from conga_core.mapimage import render_png
+
+    snapshot = get_map_version(map_id, version)
+    try:
+        image, _ = render_png(snapshot["map"], view=ctx.view_settings, live=False)
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        raise HTTPException(status_code=422, detail="Cannot render stored map") from exc
+    return Response(image, media_type="image/png")
 
 
 def _order_key(o):

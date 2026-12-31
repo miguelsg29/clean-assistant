@@ -26,6 +26,7 @@ from backend.bag import BagCare
 from backend.battery import BatteryHealth
 from backend.due import DAYS_DEFAULT
 from backend.history import HistoryStore
+from backend.map_history import MapHistory
 from backend.maps import MapStore
 from backend.schedules import ScheduleStore
 from backend.sensors import SensorCare
@@ -65,6 +66,7 @@ class RobotContext:
     zones: ZoneStore = field(init=False)              # zonas de Clean Assistant
     schedules: ScheduleStore = field(init=False)      # horarios
     house_maps: MapStore = field(init=False)          # mapas de la casa vistos (para listar/cambiar)
+    map_history: MapHistory = field(init=False)       # versiones anteriores de los planos
     history: HistoryStore = field(init=False)         # registro de actividad (historial de limpiezas)
     battery_health: BatteryHealth = field(init=False)   # ciclos, consumo, carga y salud
     bag_care: BagCare = field(init=False)             # recordatorio de cambiar la bolsa de la base
@@ -80,6 +82,7 @@ class RobotContext:
 
     # seguimiento de un mapeo nuevo en curso: al volver a la base tras mapear -> setSaveMap
     new_map: dict = field(default_factory=lambda: {"pending": False, "moved": False})
+    cached_map: Any = None          # mapa leído del disco al arrancar, hasta que el robot mande el suyo
     last_active_id: Any = None      # último mapa activo difundido (para no reenviar en cada frame)
     last_disc_sig: Any = None       # habitaciones del último descubrimiento MQTT publicado (ver on_map)
     session: Optional[dict] = None  # sesión de limpieza en curso (para el historial)
@@ -106,6 +109,7 @@ class RobotContext:
         self.zones = ZoneStore(self.data("zones.json"))
         self.schedules = ScheduleStore(self.data("schedules.json"))
         self.house_maps = MapStore(self.data("maps.json"))
+        self.map_history = MapHistory(self.data("map_history.json"))
         self.history = HistoryStore(self.data("history.json"))
         self.battery_health = BatteryHealth(self.data("battery_health.json"))
         self.sensor_care = SensorCare(self.data("sensor_care.json"))

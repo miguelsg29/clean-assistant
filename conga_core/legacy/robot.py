@@ -897,6 +897,12 @@ class LegacyRobot:
         except Exception as e:
             self.log(f"  [legacy] mapa no decodificable ({len(payload)} B): {e}")
             return
+        # lo que se recordaba de otro mapa no vale para este (ni sus habitaciones ni sus paredes)
+        new_mid = (d.get("head") or {}).get("map_head_id")
+        old_mid = (self._lmap.get("head") or {}).get("map_head_id")
+        if new_mid is not None and new_mid != old_mid:
+            for key in ("grid", "rooms", "charger", "robot", "walls", "plans"):
+                self._lmap.pop(key, None)
         # no todos los pushes traen todas las secciones (mask): se conserva la última de cada una
         for k in ("head", "grid", "rooms", "charger", "robot", "walls", "maps", "plans"):
             if d.get(k) is not None:
@@ -915,6 +921,7 @@ class LegacyRobot:
         except ValueError as e:
             self.log(f"  [legacy] mapa vacío o incompleto: {e}")
             return
+        self.map["map_head_id"] = mid
         self.map_empty = False
         self.pose = self.map.get("robot")
         self._accumulate_trail()

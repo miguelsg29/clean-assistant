@@ -145,6 +145,9 @@ develop the interface without a Conga.
 - When you create the **first** map, the robot's previous ones are deleted, avoiding the
   **duplicate/ghost maps** the Conga accumulated with each mapping.
 - Zones and schedules are assigned to the **correct map** when you switch.
+- **Map history**: Clean Assistant keeps earlier versions of each floor plan (up to ten per
+  map, for twenty maps) to view or download, even after the robot loses its map. They are
+  for reference: the robot still needs its own map to navigate.
 
 ### 📊 Cleaning history
 - **Activity** tab: each cleaning (manual/scheduled type, rooms, m², duration, day and

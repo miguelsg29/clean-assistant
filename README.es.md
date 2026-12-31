@@ -143,6 +143,9 @@ para desarrollar la interfaz sin un Conga.
 - Al crear el **primer** mapa se borran los anteriores del robot, evitando los **mapas
   duplicados/fantasma** que el Conga acumulaba con cada mapeo.
 - Zonas y horarios se asignan al **mapa correcto** al cambiar.
+- **Historial de planos**: Clean Assistant guarda versiones anteriores de cada plano (hasta
+  diez por mapa, de veinte mapas) para verlas o descargarlas, aunque el robot pierda su mapa.
+  Son de consulta: para navegar, el robot sigue necesitando su propio mapa.
 
 ### 📊 Historial de limpiezas
 - Pestaña **Actividad**: cada limpieza (tipo manual/programada, habitaciones, m²,
