@@ -119,6 +119,7 @@ class RobotState:
     reported_fan: int | None = None   # campo 8 (cleanPreference) del status: lo que el robot dice
                                       # de la succión (escala del robot, 0-3)
     reported_water: int | None = None # campo 12 (waterLevel) del status, si lo trae
+    dust_box: int | None = None       # dustBox_type del report_data: depósito que lleva (ver commands.DUST_BOX_ONLY)
     # ajustes reflejados (lo que sabemos del robot)
     quiet: dict | None = None       # {is_open, begin_time, end_time}: la primera franja
     quiet_list: list | None = None  # todas las franjas (la app oficial permite varias)
@@ -184,6 +185,7 @@ class RobotState:
         self.clean_time = data.get("cleanTime", self.clean_time)   # cleanTime ya está en minutos
         self.cleaning_room = data.get("cleaning_roomId", self.cleaning_room)
         self.repeat_clean = data.get("repeatClean", self.repeat_clean)
+        self.dust_box = data.get("dustBox_type", self.dust_box)
         if data.get("map_head_id"):
             self.map_head_id = data["map_head_id"]
         if data.get("current_map_name"):
